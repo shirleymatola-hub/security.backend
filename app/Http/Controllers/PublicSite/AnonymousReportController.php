@@ -5,6 +5,7 @@ namespace App\Http\Controllers\PublicSite;
 use App\Http\Controllers\Controller;
 use App\Models\Incident;
 use App\Models\Neighborhood;
+use App\Services\AreaDeEstudoService;
 use App\Services\AuditService;
 use App\Services\IncidentLocationService;
 use App\Services\NotificationService;
@@ -18,8 +19,10 @@ use Illuminate\Support\Facades\DB;
  */
 class AnonymousReportController extends Controller
 {
-    public function __construct(private readonly IncidentLocationService $locationService)
-    {
+    public function __construct(
+        private readonly IncidentLocationService $locationService,
+        private readonly AreaDeEstudoService $areaDeEstudoService
+    ) {
     }
 
     /**
@@ -27,12 +30,35 @@ class AnonymousReportController extends Controller
      */
     public function neighborhoods(): JsonResponse
     {
-        $neighborhoods = Neighborhood::with('district')->get()
-            // A geometria PostGIS/limites não são usados pelo formulário (só id e nome).
+        $legacy = Neighborhood::with('district')->get()
             ->makeHidden(['geometry', 'boundary']);
+
+        if (DB::getDriverName() !== 'pgsql') {
+            return response()->json([
+                'neighborhoods' => $legacy,
+                'neighborhoods_legacy' => $legacy,
+            ]);
+        }
+
+        $legacyByName = $legacy->keyBy(static fn (Neighborhood $item): string => trim((string) $item->name));
+        $neighborhoods = collect($this->areaDeEstudoService->canonicalAreas())
+            ->map(static function (array $area) use ($legacyByName): array {
+                $name = trim((string) ($area['Bairro'] ?? ''));
+                $legacyNeighborhood = $legacyByName->get($name);
+
+                return [
+                    'id' => $legacyNeighborhood?->id,
+                    'area_estudo_id' => (int) $area['id'],
+                    'name' => $name,
+                    'source_ids' => $area['source_ids'],
+                    'district' => $legacyNeighborhood?->district,
+                ];
+            })
+            ->values();
 
         return response()->json([
             'neighborhoods' => $neighborhoods,
+            'neighborhoods_legacy' => $legacy,
         ]);
     }
 
@@ -87,6 +113,7 @@ class AnonymousReportController extends Controller
                 'address_detail' => $validated['address_detail'] ?? null,
                 'neighborhood' => $this->locationService->bairroIdentificado($location),
                 'neighborhood_id' => $validated['neighborhood_id'] ?? null,
+                'area_estudo_id' => $location['area_estudo_id'],
                 'police_station_id' => $location['police_station_id'],
                 'incident_date' => Carbon::now(),
                 'is_anonymous' => true,
@@ -126,6 +153,7 @@ class AnonymousReportController extends Controller
                 'location_status' => $location['status'],
                 'bairro' => $this->locationService->bairroIdentificado($location),
                 'bairro_declarado' => $declaredNeighborhood,
+                'area_estudo_id' => $location['area_estudo_id'],
                 'area_de_atuacao_id' => $location['area_de_atuacao_id'],
                 'police_station_id' => $location['police_station_id'],
             ],

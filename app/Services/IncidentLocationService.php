@@ -44,6 +44,7 @@ class IncidentLocationService
             'status' => $status,
             'coordinates' => $coordinates,
             'bairro' => $bairro,
+            'area_estudo_id' => $this->canonicalAreaId($jurisdiction['area_estudo_id'] ?? null),
             'area_de_atuacao_id' => $station['area_de_atuacao_id'],
             'area_de_atuacao_ids' => $station['area_de_atuacao_ids'],
             'police_station_id' => $station['police_station_id'],
@@ -82,6 +83,17 @@ class IncidentLocationService
 
         $incident->forceFill(['police_station_id' => null])
             ->syncOriginalAttribute('police_station_id');
+    }
+
+    private function canonicalAreaId(mixed $areaId): ?int
+    {
+        if ($areaId === null || $areaId === '') {
+            return null;
+        }
+
+        $id = (int) $areaId;
+
+        return $id === 14 ? 1 : ($id > 0 ? $id : null);
     }
 
     private function normalizeCoordinate(mixed $value, string $field, float $min, float $max): float

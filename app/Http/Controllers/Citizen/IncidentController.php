@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Incident;
 use App\Models\Category;
 use App\Models\Neighborhood;
+use App\Services\AreaDeEstudoService;
 use App\Services\AuditService;
 use App\Services\IncidentLocationService;
 use App\Services\NotificationService;
@@ -16,8 +17,10 @@ use Illuminate\Support\Facades\DB;
 
 class IncidentController extends Controller
 {
-    public function __construct(private readonly IncidentLocationService $locationService)
-    {
+    public function __construct(
+        private readonly IncidentLocationService $locationService,
+        private readonly AreaDeEstudoService $areaDeEstudoService
+    ) {
     }
 
     public function index(Request $request): JsonResponse
@@ -54,9 +57,33 @@ class IncidentController extends Controller
 
     public function create(): JsonResponse
     {
-        // O formulário só usa id e nome (sem a geometria dos bairros).
+        $legacy = Neighborhood::orderBy('name')->get(['id', 'name']);
+
+        if (DB::getDriverName() !== 'pgsql') {
+            return response()->json([
+                'neighborhoods' => $legacy,
+                'neighborhoods_legacy' => $legacy,
+            ]);
+        }
+
+        $legacyByName = $legacy->keyBy(static fn (Neighborhood $item): string => trim((string) $item->name));
+        $neighborhoods = collect($this->areaDeEstudoService->canonicalAreas())
+            ->map(static function (array $area) use ($legacyByName): array {
+                $name = trim((string) ($area['Bairro'] ?? ''));
+                $legacyNeighborhood = $legacyByName->get($name);
+
+                return [
+                    'id' => $legacyNeighborhood?->id,
+                    'area_estudo_id' => (int) $area['id'],
+                    'name' => $name,
+                    'source_ids' => $area['source_ids'],
+                ];
+            })
+            ->values();
+
         return response()->json([
-            'neighborhoods' => Neighborhood::orderBy('name')->get(['id', 'name']),
+            'neighborhoods' => $neighborhoods,
+            'neighborhoods_legacy' => $legacy,
         ]);
     }
 
@@ -86,12 +113,14 @@ class IncidentController extends Controller
                 'reference_code' => $referenceCode,
                 'title' => 'Ocorrência ' . $referenceCode,
                 'description' => $description,
+                'category_id' => $request->category_id,
                 'priority' => $request->priority ?? 'medium',
                 'latitude' => $location['coordinates']['latitude'],
                 'longitude' => $location['coordinates']['longitude'],
                 'address_detail' => $request->address_detail,
                 'neighborhood' => $this->locationService->bairroIdentificado($location),
                 'neighborhood_id' => $request->neighborhood_id,
+                'area_estudo_id' => $location['area_estudo_id'],
                 'police_station_id' => $location['police_station_id'],
                 'incident_date' => \Carbon\Carbon::now(),
                 'reported_by' => $reportedBy,
@@ -134,6 +163,7 @@ class IncidentController extends Controller
                 'location_status' => $location['status'],
                 'bairro' => $this->locationService->bairroIdentificado($location),
                 'bairro_declarado' => $request->neighborhood,
+                'area_estudo_id' => $location['area_estudo_id'],
                 'area_de_atuacao_id' => $location['area_de_atuacao_id'],
                 'police_station_id' => $location['police_station_id'],
             ],

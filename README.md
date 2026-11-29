@@ -25,6 +25,14 @@ Todas as rotas têm o prefixo `/api` (ver `routes/api.php`):
 
 Erros são sempre devolvidos em JSON (422 com `errors` para validação, 401 sem sessão, 403 sem permissão).
 
+### Roteamento (`/api/route`)
+
+Usa o OpenRouteService em `https://api.heigit.org/openrouteservice/v2`. Os perfis expostos são
+`driving-car`, `mota` e `foot-walking`. O perfil `mota` é mapeado para `driving-car` porque o ORS não
+oferece um perfil específico de motociclo; a estimativa não é específica para motas. A resposta é um
+GeoJSON `FeatureCollection`, com distância em metros e duração em segundos. O endpoint é público e
+está limitado a 30 pedidos por minuto por cliente.
+
 ## Painel Super Admin
 
 O antigo projeto separado `super-admin` (Laravel + Blade, com base de dados própria) faz agora parte desta API

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Exceptions\RouteServiceException;
 use App\Http\Controllers\Controller;
 use App\Services\AreaAtuacaoService;
 use App\Services\IncidentJurisdictionService;
@@ -30,11 +31,12 @@ class RouteController extends Controller
                 'origin_lng' => 'required|numeric|between:-180,180',
                 'destination_lat' => 'required|numeric|between:-90,90',
                 'destination_lng' => 'required|numeric|between:-180,180',
-                'profile' => 'nullable|string|in:driving-car,driving-hgv,foot-walking,foot-hiking,wheelchair,mota',
+                'profile' => 'sometimes|required|string|in:driving-car,driving-hgv,foot-walking,foot-hiking,wheelchair,mota',
             ]);
         } catch (ValidationException $e) {
             return response()->json([
                 'error' => 'Parâmetros inválidos',
+                'code' => 'invalid_parameters',
                 'details' => $e->errors(),
             ], 422);
         }
@@ -52,20 +54,20 @@ class RouteController extends Controller
             );
 
             return response()->json($geojson);
+        } catch (RouteServiceException $e) {
+            return response()->json([
+                'error' => 'Erro ao calcular rota',
+                'code' => $e->errorCode,
+                'message' => $e->getMessage(),
+            ], $e->httpStatus);
         } catch (\Exception $e) {
-            $message = $e->getMessage();
-            $status = 502;
-
-            if ($message === 'Serviço de roteamento não configurado.' || $message === 'Serviço de roteamento indisponível.') {
-                $status = 503;
-            } elseif ($message === 'Não foi possível determinar um percurso entre os pontos indicados.') {
-                $status = 422;
-            }
+            report($e);
 
             return response()->json([
                 'error' => 'Erro ao calcular rota',
-                'message' => $message,
-            ], $status);
+                'code' => 'unexpected_error',
+                'message' => 'Não foi possível calcular a rota neste momento.',
+            ], 502);
         }
 
     }

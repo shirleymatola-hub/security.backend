@@ -25,6 +25,7 @@ class Incident extends Model
         'address_detail',
         'neighborhood',
         'neighborhood_id',
+        'area_estudo_id',
         'reported_by',
         'assigned_to',
         'police_station_id',
@@ -76,6 +77,11 @@ class Incident extends Model
     public function neighborhoodRel(): BelongsTo
     {
         return $this->belongsTo(Neighborhood::class, 'neighborhood_id');
+    }
+
+    public function areaEstudo(): BelongsTo
+    {
+        return $this->belongsTo(AreaDeEstudo::class, 'area_estudo_id');
     }
 
     /**

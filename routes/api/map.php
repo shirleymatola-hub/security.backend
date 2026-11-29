@@ -43,6 +43,7 @@ Route::name('api.')->group(function () {
 
     // Route directions
     Route::match(['get', 'post'], '/route', [RouteController::class, 'index'])
+        ->middleware('throttle:smp-route')
         ->name('route');
 
     // Jurisdictions - Area de Estudo

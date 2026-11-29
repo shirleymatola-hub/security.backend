@@ -28,6 +28,7 @@ class AreaDeEstudoSpatialFilter
         string $latitudeColumn = 'latitude',
         string $longitudeColumn = 'longitude'
     ): Builder {
+        $areaId = $areaId === 14 ? 1 : $areaId;
         $point = self::pointExpression($query, $geometryColumn, $latitudeColumn, $longitudeColumn);
 
         return $query->whereRaw(

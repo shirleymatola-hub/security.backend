@@ -14,6 +14,10 @@ class ReportService
         $query = Incident::whereMonth('incidents.created_at', $month)
             ->whereYear('incidents.created_at', $year);
 
+        if (DB::getDriverName() === 'pgsql') {
+            $query->with('areaEstudo');
+        }
+
         if ($stationId) {
             $query->where('incidents.police_station_id', $stationId);
         }
@@ -48,9 +52,12 @@ class ReportService
             ]);
         }
 
-        $byNeighborhood = $incidents->where('neighborhood')
-            ->groupBy('neighborhood')
-            ->map(fn($group) => ['neighborhood' => $group->first()->neighborhood, 'count' => $group->count()])
+        $byNeighborhood = $incidents
+            ->filter(fn($incident) => $incident->area_estudo_id !== null || $incident->neighborhood)
+            ->groupBy(fn($incident) => $incident->areaEstudo
+                ? trim((string) $incident->areaEstudo->getAttribute('Bairro'))
+                : $incident->neighborhood)
+            ->map(fn($group) => ['neighborhood' => $group->keys()->first(), 'count' => $group->count()])
             ->values()->sortByDesc('count')->values();
 
         $dailyDistribution = $incidents->groupBy(fn($i) => $i->created_at->day)
@@ -171,6 +178,10 @@ class ReportService
     {
         $query = Incident::query();
 
+        if (DB::getDriverName() === 'pgsql') {
+            $query->with('areaEstudo');
+        }
+
         if ($stationId) {
             $query->where('incidents.police_station_id', $stationId);
         }
@@ -205,9 +216,12 @@ class ReportService
             ]);
         }
 
-        $byNeighborhood = $incidents->where('neighborhood')
-            ->groupBy('neighborhood')
-            ->map(fn($group) => ['neighborhood' => $group->first()->neighborhood, 'count' => $group->count()])
+        $byNeighborhood = $incidents
+            ->filter(fn($incident) => $incident->area_estudo_id !== null || $incident->neighborhood)
+            ->groupBy(fn($incident) => $incident->areaEstudo
+                ? trim((string) $incident->areaEstudo->getAttribute('Bairro'))
+                : $incident->neighborhood)
+            ->map(fn($group) => ['neighborhood' => $group->keys()->first(), 'count' => $group->count()])
             ->values()->sortByDesc('count')->values();
 
         $monthlyTrendQuery = Incident::query();

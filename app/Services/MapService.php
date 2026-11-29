@@ -83,7 +83,13 @@ class MapService
         }
 
         if (!empty($filters['neighborhood'])) {
-            $query->where('neighborhood', $filters['neighborhood']);
+            $bairro = (string) $filters['neighborhood'];
+            $query->where(static function ($builder) use ($bairro): void {
+                $builder->where('neighborhood', $bairro)
+                    ->orWhereHas('areaEstudo', static function ($areaQuery) use ($bairro): void {
+                        $areaQuery->whereRaw('TRIM("Bairro") = ?', [$bairro]);
+                    });
+            });
         }
 
         $incidents = $query->with('category:id,name,slug,color,icon')->get();
@@ -113,6 +119,7 @@ class MapService
                     'category_icon' => $category?->icon ?? 'warning',
                     'address' => $incident->address_detail,
                     'neighborhood' => $incident->neighborhood,
+                    'area_estudo_id' => $incident->area_estudo_id,
                     'incident_date' => $incident->incident_date?->format('d/m/Y H:i'),
                     'marker_color' => config("map.marker_colors.{$incident->priority}", '#115cb9'),
                 ],
