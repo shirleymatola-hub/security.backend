@@ -13,6 +13,7 @@ Route::middleware('role:manager')->prefix('manager')->name('manager.')->group(fu
     Route::get('/incidents/{incident}', [IncidentController::class, 'show'])->name('incidents.show');
     // Rota "incidents/{incident}/edit" removida: usava uma view inexistente (manager.incidents.edit).
     Route::put('/incidents/{incident}', [IncidentController::class, 'update'])->name('incidents.update');
+    Route::put('/incidents/{incident}/category', [IncidentController::class, 'updateCategory'])->name('incidents.update-category');
     Route::post('/incidents/{incident}/assign', [IncidentController::class, 'assign'])->name('incidents.assign');
     Route::post('/incidents/{incident}/forward-sernic', [IncidentController::class, 'forwardToSernic'])->name('incidents.forward-sernic');
     Route::post('/incidents/{incident}/receive', [IncidentController::class, 'receive'])->name('incidents.receive');

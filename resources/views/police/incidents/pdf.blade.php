@@ -51,7 +51,7 @@
         <table class="details">
             <tbody>
                 <tr><td class="label">{{ __('Referência') }}</td><td>{{ $incident->reference_code }}</td></tr>
-                <tr><td class="label">{{ __('Categoria') }}</td><td>{{ $incident->category?->name ?? '-' }}</td></tr>
+                <tr><td class="label">{{ __('Categoria') }}</td><td>{{ $incident->category?->name ?? 'Por classificar' }}</td></tr>
                 <tr><td class="label">{{ __('Prioridade') }}</td><td>{{ $priorityEnum?->label() ?? $incident->priority }}</td></tr>
                 <tr><td class="label">{{ __('Estado') }}</td><td>{{ $statusEnum?->label() ?? $incident->status }}</td></tr>
                 <tr><td class="label">{{ __('Data da Ocorrência') }}</td><td>{{ $incident->incident_date?->format('d/m/Y H:i') ?? '-' }}</td></tr>

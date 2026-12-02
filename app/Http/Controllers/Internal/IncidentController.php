@@ -36,7 +36,9 @@ class IncidentController extends Controller
             $query->where('incidents.police_station_id', $request->input('police_station_id'));
         }
 
-        if ($request->filled('category_id')) {
+        if ($request->boolean('unclassified')) {
+            $query->whereNull('incidents.category_id');
+        } elseif ($request->filled('category_id')) {
             $query->where('incidents.category_id', $request->input('category_id'));
         }
 

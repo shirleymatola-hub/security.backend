@@ -50,7 +50,7 @@ class IncidentService
 
         $byCategory = (clone $totalQuery)
             ->leftJoin('categories', 'incidents.category_id', '=', 'categories.id')
-            ->select(DB::raw("COALESCE(categories.name, 'Sem categoria') as category_name"), DB::raw('count(*) as total'))
+            ->select(DB::raw("COALESCE(categories.name, 'Por classificar') as category_name"), DB::raw('count(*) as total'))
             ->groupBy('category_name')
             ->pluck('total', 'category_name')
             ->toArray();

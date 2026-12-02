@@ -40,7 +40,7 @@ class ReportController extends Controller
         $resolutionRate = $total > 0 ? round(($resolved / $total) * 100, 1) : 0;
 
         $byCategory = (clone $baseQuery)
-            ->join('categories', 'incidents.category_id', '=', 'categories.id')
+            ->leftJoin('categories', 'incidents.category_id', '=', 'categories.id')
             ->select('categories.name as category', DB::raw('count(*) as count'))
             ->groupBy('categories.name')
             ->orderByDesc('count')

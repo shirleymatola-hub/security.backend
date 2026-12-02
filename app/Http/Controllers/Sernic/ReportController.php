@@ -32,7 +32,7 @@ class ReportController extends Controller
             : 0;
 
         $byCategory = (clone $query)
-            ->join('categories', 'incidents.category_id', '=', 'categories.id')
+            ->leftJoin('categories', 'incidents.category_id', '=', 'categories.id')
             ->select('categories.name', DB::raw('count(*) as total'))
             ->groupBy('categories.name')
             ->pluck('total', 'name')
@@ -107,7 +107,7 @@ class ReportController extends Controller
         $archived = (clone $query)->clone()->where('incidents.status', 'archived')->count();
 
         $byCategory = (clone $query)
-            ->join('categories', 'incidents.category_id', '=', 'categories.id')
+            ->leftJoin('categories', 'incidents.category_id', '=', 'categories.id')
             ->select('categories.name as category', DB::raw('count(*) as count'))
             ->groupBy('categories.name')
             ->orderByDesc('count')

@@ -7,6 +7,7 @@ use App\Models\PoliceStation;
 use App\Models\District;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cache;
 
 class MapService
 {
@@ -70,7 +71,9 @@ class MapService
             $query->where('police_station_id', $stationId);
         }
 
-        if (!empty($filters['category_id'])) {
+        if (!empty($filters['unclassified'])) {
+            $query->whereNull('category_id');
+        } elseif (!empty($filters['category_id'])) {
             $query->where('category_id', $filters['category_id']);
         }
 
@@ -114,9 +117,11 @@ class MapService
                     'description' => $incident->description,
                     'priority' => $incident->priority,
                     'status' => $incident->status,
-                    'category' => $category?->name,
-                    'category_color' => $category?->color ?? '#115cb9',
-                    'category_icon' => $category?->icon ?? 'warning',
+                    'category' => $category?->name ?? 'Por classificar',
+                    'category_id' => $category?->id,
+                    'category_slug' => $category?->slug,
+                    'category_color' => $category?->color ?? '#737780',
+                    'category_icon' => $category?->icon ?? 'help',
                     'address' => $incident->address_detail,
                     'neighborhood' => $incident->neighborhood,
                     'area_estudo_id' => $incident->area_estudo_id,
@@ -133,74 +138,101 @@ class MapService
     }
 
     /**
-     * Get police stations as GeoJSON
+     * Get police stations as GeoJSON.
+     * Default preserves legacy consumers (active esquadras only).
+     * options: include_postos, include_sernic, operational_only, cartographic
      */
-    public function getStationsGeoJson(?int $stationId = null, bool $mainOnly = false, bool $withinAreaDeEstudo = false): array
+    public function getStationsGeoJson(?int $stationId = null, bool $mainOnly = false, bool $withinAreaDeEstudo = false, array $options = []): array
     {
-        $query = PoliceStation::where('is_active', true)
+        $includePostos = (bool) ($options['include_postos'] ?? false);
+        $includeSernic = (bool) ($options['include_sernic'] ?? false);
+        $operationalOnly = (bool) ($options['operational_only'] ?? false);
+        $cartographic = (bool) ($options['cartographic'] ?? false);
+
+        $query = PoliceStation::query()
+            ->where('is_active', true)
             ->whereNotNull('latitude')
             ->whereNotNull('longitude')
             ->with('district:id,name');
 
-        if ($withinAreaDeEstudo) {
+        if ($withinAreaDeEstudo || $operationalOnly) {
             AreaDeEstudoSpatialFilter::apply($query);
-        } else {
-            $query->withinStudyArea();
         }
 
         if ($stationId) {
             $query->where('id', $stationId);
         }
 
+        $types = ['Esquadra da PRM'];
+        if ($includePostos) { $types[] = 'Posto Policial da PRM'; }
+        if ($includeSernic) { $types[] = "Investigação Criminal"; }
+        $query->whereIn('tipo_posto', $types);
+
         if ($mainOnly) {
-            $mainIds = [2, 7, 10, 11];
-            $query->whereIn('id', $mainIds)
-                ->where('tipo_posto', 'Esquadra da PRM');
-        } else {
-            $query->where('tipo_posto', 'Esquadra da PRM');
+            $query->whereIn('id', [2, 7, 10, 11])->where('tipo_posto', 'Esquadra da PRM');
         }
 
         $stations = $query->get();
+        $areaByStation = $this->stationAreaActuacaoMap($stations->pluck('id')->all());
 
-        $features = $stations->map(function ($station) {
+        $features = $stations->map(function ($station) use ($cartographic, $areaByStation) {
+            $areas = $areaByStation[(int) $station->id] ?? [];
+            $props = $cartographic
+                ? $this->cartographicStationProperties($station, $areas)
+                : [
+                    'id' => $station->id, 'name' => $station->name, 'code' => $station->code,
+                    'address' => $station->address, 'phone' => $station->phone, 'email' => $station->email,
+                    'district' => $station->district?->name, 'commander' => $station->commander?->name,
+                    'tipo_posto' => $station->tipo_posto,
+                ];
             return [
                 'type' => 'Feature',
-                'geometry' => [
-                    'type' => 'Point',
-                    'coordinates' => [
-                        (float) $station->longitude,
-                        (float) $station->latitude,
-                    ],
-                ],
-                'properties' => [
-                    'id' => $station->id,
-                    'name' => $station->name,
-                    'code' => $station->code,
-                    'address' => $station->address,
-                    'phone' => $station->phone,
-                    'email' => $station->email,
-                    'district' => $station->district?->name,
-                    'commander' => $station->commander?->name,
-                    'tipo_posto' => $station->tipo_posto,
-                ],
+                'geometry' => ['type' => 'Point', 'coordinates' => [(float) $station->longitude, (float) $station->latitude]],
+                'properties' => $props,
             ];
         });
 
+        return ['type' => 'FeatureCollection', 'features' => $features->toArray()];
+    }
+
+    /** @param array<int> $stationIds @return array<int,array<int,array<string,mixed>>> */
+    private function stationAreaActuacaoMap(array $stationIds): array
+    {
+        if ($stationIds === []) return [];
+        $rows = DB::select('SELECT id, "Bairro" AS bairro, police_station_id FROM "Area de Actuacao" WHERE police_station_id IN ('.implode(',', array_fill(0, count($stationIds), '?')).') ORDER BY "Bairro", id', $stationIds);
+        $map = [];
+        foreach ($rows as $row) { $map[(int) $row->police_station_id][] = ['id' => (int) $row->id, 'bairro' => $row->bairro]; }
+        return $map;
+    }
+
+    private function cartographicStationProperties(PoliceStation $station, array $areas): array
+    {
+        $bairros = array_values(array_unique(array_filter(array_map(fn ($a) => $a['bairro'] ?? null, $areas))));
         return [
-            'type' => 'FeatureCollection',
-            'features' => $features->toArray(),
+            'id' => $station->id,
+            'name' => $station->name,
+            'code' => $station->code,
+            'tipo_subunidade' => $station->tipo_posto,
+            'bairro_localizacao_fisica' => $station->bairro,
+            'esquadra_tutela' => $station->tipo_posto === 'Esquadra da PRM' ? $station->name : null,
+            'areas_atuacao' => $areas,
+            'bairros_atuacao' => $bairros,
+            'contacto' => $station->phone ?: $station->email ?: null,
+            'address' => $station->address,
+            'district' => $station->district?->name,
+            'is_active' => (bool) $station->is_active,
         ];
     }
 
     /**
-     * Get SERNIC unit as GeoJSON (police stations with tipo_posto = 'Investigação Criminal')
+     * Get SERNIC unit as GeoJSON. Uses Area de Estudo spatial filter for operational consistency.
      */
     public function getSernicGeoJson(bool $withinAreaDeEstudo = false): array
     {
         $query = PoliceStation::where('is_active', true)
             ->whereNotNull('latitude')
             ->whereNotNull('longitude')
-            ->where('tipo_posto', 'Investigação Criminal')
+            ->where('tipo_posto', "Investigação Criminal")
             ->with('district:id,name');
 
         if ($withinAreaDeEstudo) {
@@ -210,37 +242,24 @@ class MapService
         }
 
         $stations = $query->get();
+        $features = $stations->map(fn ($station) => [
+            'type' => 'Feature',
+            'geometry' => ['type' => 'Point', 'coordinates' => [(float) $station->longitude, (float) $station->latitude]],
+            'properties' => [
+                'id' => $station->id,
+                'name' => $station->name,
+                'code' => $station->code,
+                'tipo_subunidade' => $station->tipo_posto,
+                'bairro_localizacao_fisica' => $station->bairro,
+                'contacto' => $station->phone ?: $station->email ?: null,
+                'address' => $station->address,
+                'district' => $station->district?->name,
+                'is_active' => (bool) $station->is_active,
+            ],
+        ]);
 
-        $features = $stations->map(function ($station) {
-            return [
-                'type' => 'Feature',
-                'geometry' => [
-                    'type' => 'Point',
-                    'coordinates' => [
-                        (float) $station->longitude,
-                        (float) $station->latitude,
-                    ],
-                ],
-                'properties' => [
-                    'id' => $station->id,
-                    'name' => $station->name,
-                    'code' => $station->code,
-                    'address' => $station->address,
-                    'phone' => $station->phone,
-                    'email' => $station->email,
-                    'district' => $station->district?->name,
-                    'commander' => $station->commander?->name,
-                    'tipo_posto' => $station->tipo_posto,
-                ],
-            ];
-        });
-
-        return [
-            'type' => 'FeatureCollection',
-            'features' => $features->toArray(),
-        ];
+        return ['type' => 'FeatureCollection', 'features' => $features->toArray()];
     }
-
     /**
      * Get heatmap data (lat/lng pairs)
      */
@@ -392,22 +411,42 @@ class MapService
      */
     public function reverseGeocode(float $lat, float $lng): ?array
     {
-        $response = Http::timeout(10)->get('https://nominatim.openstreetmap.org/reverse', [
-            'format' => 'json',
-            'lat' => $lat,
-            'lon' => $lng,
-            'addressdetails' => 1,
-            'accept-language' => 'pt',
-        ]);
+        $cacheKey = 'smp:nominatim:'.hash('sha256', sprintf('%.5f,%.5f', $lat, $lng));
+        $missing = '__smp_geocode_miss__';
+        $cached = Cache::get($cacheKey, $missing);
+        if ($cached !== $missing) {
+            return $cached;
+        }
 
-        if ($response->successful()) {
-            $data = $response->json();
-            return [
+        $response = Http::timeout(10)
+            ->withHeaders([
+                'User-Agent' => config('map.nominatim.user_agent', 'SMP-Matola/1.0'),
+                'Accept-Language' => 'pt',
+            ])
+            ->get('https://nominatim.openstreetmap.org/reverse', [
+                'format' => 'jsonv2',
+                'lat' => $lat,
+                'lon' => $lng,
+                'zoom' => 18,
+                'addressdetails' => 1,
+            ]);
+
+        if (! $response->successful() || ! is_array($response->json())) {
+            Cache::put($cacheKey, null, now()->addMinutes(config('map.nominatim.cache_minutes', 60)));
+
+            return null;
+        }
+
+        $data = $response->json();
+        $result = isset($data['error'])
+            ? ['display_name' => null, 'address' => null]
+            : [
                 'display_name' => $data['display_name'] ?? null,
                 'address' => $data['address'] ?? null,
             ];
-        }
 
-        return null;
+        Cache::put($cacheKey, $result, now()->addMinutes(config('map.nominatim.cache_minutes', 60)));
+
+        return $result;
     }
 }

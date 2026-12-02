@@ -8,6 +8,7 @@ use App\Models\Category;
 use App\Models\Neighborhood;
 use App\Services\AreaDeEstudoService;
 use App\Services\AuditService;
+use App\Services\IncidentCategoryClassifierService;
 use App\Services\IncidentLocationService;
 use App\Services\NotificationService;
 use App\Http\Requests\StoreIncidentRequest;
@@ -19,7 +20,8 @@ class IncidentController extends Controller
 {
     public function __construct(
         private readonly IncidentLocationService $locationService,
-        private readonly AreaDeEstudoService $areaDeEstudoService
+        private readonly AreaDeEstudoService $areaDeEstudoService,
+        private readonly IncidentCategoryClassifierService $classifier
     ) {
     }
 
@@ -28,7 +30,9 @@ class IncidentController extends Controller
         $query = Incident::where('is_public', true)
             ->with('category');
 
-        if ($request->filled('category_id')) {
+        if ($request->boolean('unclassified')) {
+            $query->whereNull('category_id');
+        } elseif ($request->filled('category_id')) {
             $query->where('category_id', $request->category_id);
         }
 
@@ -101,19 +105,29 @@ class IncidentController extends Controller
         $reportedBy = auth()->id();
         $isAnonymous = $request->boolean('is_anonymous');
 
+        $classification = $this->classifier->classify($description);
+        $categoryId = $request->input('category_id');
+        $categorySource = $categoryId !== null ? 'manual' : null;
+
+        if ($categoryId === null && $classification->assignable) {
+            $categoryId = $classification->categoryId;
+            $categorySource = 'automatic';
+        }
+
         $incident = DB::transaction(function () use (
             $referenceCode,
             $description,
             $location,
             $request,
             $reportedBy,
-            $isAnonymous
+            $isAnonymous,
+            $categoryId
         ): Incident {
             $incident = Incident::create([
                 'reference_code' => $referenceCode,
                 'title' => 'Ocorrência ' . $referenceCode,
                 'description' => $description,
-                'category_id' => $request->category_id,
+                'category_id' => $categoryId,
                 'priority' => $request->priority ?? 'medium',
                 'latitude' => $location['coordinates']['latitude'],
                 'longitude' => $location['coordinates']['longitude'],
@@ -146,6 +160,44 @@ class IncidentController extends Controller
             }
         }
 
+        $incident->load('category');
+
+        if ($categorySource === 'automatic') {
+            $incident->logEvent(
+                type: 'category_auto_assigned',
+                description: 'Categoria atribuída automaticamente pelo classificador.',
+                oldValue: null,
+                newValue: $incident->category?->name,
+                metadata: [
+                    'source' => 'automatic',
+                    'slug' => $classification->categorySlug,
+                    'confidence' => round($classification->confidence, 3),
+                    'score' => round($classification->score, 3),
+                    'matched_terms' => $classification->matchedTerms,
+                ],
+            );
+        } elseif ($categorySource === 'manual') {
+            $incident->logEvent(
+                type: 'category_manual_selected',
+                description: 'Categoria seleccionada pelo cidadão.',
+                oldValue: null,
+                newValue: $incident->category?->name,
+                metadata: ['source' => 'manual'],
+            );
+        } else {
+            $incident->logEvent(
+                type: 'category_suggested',
+                description: 'Ocorrência mantida por classificar após análise automática.',
+                metadata: [
+                    'source' => 'automatic',
+                    'reason' => $classification->reason,
+                    'ambiguous' => $classification->ambiguous,
+                    'confidence' => round($classification->confidence, 3),
+                    'candidates' => $classification->candidates,
+                ],
+            );
+        }
+
         NotificationService::notifyNewIncident($incident);
 
         AuditService::log(
@@ -157,6 +209,10 @@ class IncidentController extends Controller
                 'reference_code' => $incident->reference_code,
                 'title' => $incident->title,
                 'category_id' => $incident->category_id,
+                'category_source' => $categorySource,
+                'classification_confidence' => round($classification->confidence, 3),
+                'classification_reason' => $classification->reason,
+                'classification_ambiguous' => $classification->ambiguous,
                 'priority' => $incident->priority,
                 'status' => $incident->status,
                 'is_anonymous' => $incident->is_anonymous,
@@ -174,6 +230,9 @@ class IncidentController extends Controller
         return response()->json([
             'message' => 'Denúncia registada com sucesso. Referência: ' . $incident->reference_code,
             'incident' => $incident,
+            'classification' => array_merge($classification->toArray(), [
+                'applied_source' => $categorySource,
+            ]),
             'location_status' => $location['status'],
             'bairro' => $this->locationService->bairroIdentificado($location),
         ], 201);

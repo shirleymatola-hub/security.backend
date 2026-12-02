@@ -44,7 +44,7 @@ class DashboardController extends Controller
             ->toArray();
 
         $byCategory = Incident::whereIn('police_station_id', $stationIds)
-            ->join('categories', 'incidents.category_id', '=', 'categories.id')
+            ->leftJoin('categories', 'incidents.category_id', '=', 'categories.id')
             ->select('categories.name', DB::raw('count(*) as total'))
             ->groupBy('categories.name')
             ->pluck('total', 'name')
@@ -99,7 +99,7 @@ class DashboardController extends Controller
             'id' => $i->id,
             'reference_code' => $i->reference_code,
             'title' => $i->title,
-            'category' => $i->category?->name ?? '',
+            'category' => $i->category?->name ?? 'Por classificar'',
             'priority' => $i->priority,
             'status' => $i->status,
             'neighborhood' => $i->neighborhood ?? '',
@@ -116,7 +116,7 @@ class DashboardController extends Controller
                 'id' => $i->id,
                 'reference_code' => $i->reference_code,
                 'title' => $i->title,
-                'category' => $i->category?->name ?? '',
+                'category' => $i->category?->name ?? 'Por classificar'',
                 'priority' => $i->priority,
                 'status' => $i->status,
                 'neighborhood' => $i->neighborhood ?? '',

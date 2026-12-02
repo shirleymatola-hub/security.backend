@@ -83,7 +83,7 @@ class RouteController extends Controller
         $lng = (float) $request->lng;
         $excludeId = $request->input('exclude_station_id');
 
-        $query = $this->stationsByDistance($lat, $lng)->withinStudyArea();
+        $query = $this->stationsByDistance($lat, $lng)->withinAreaDeEstudo();
 
         if ($excludeId) {
             $query->where('id', '!=', $excludeId);
@@ -145,7 +145,7 @@ class RouteController extends Controller
         } else {
             $basis = 'nearest';
             $stations = $this->stationsByDistance($lat, $lng)
-                ->withinStudyArea()
+                ->withinAreaDeEstudo()
                 ->orderBy('distance')
                 ->limit(3)
                 ->get();

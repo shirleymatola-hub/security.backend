@@ -7,6 +7,8 @@ use App\Models\Category;
 use App\Models\Incident;
 use App\Models\User;
 use App\Http\Requests\ManagerUpdateIncidentRequest;
+use App\Http\Requests\UpdateIncidentCategoryRequest;
+use App\Services\AuditService;
 use App\Services\NotificationService;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\JsonResponse;
@@ -36,7 +38,9 @@ class IncidentController extends Controller
             });
         }
 
-        if ($request->filled('category_id')) {
+        if ($request->boolean('unclassified')) {
+            $query->whereNull('category_id');
+        } elseif ($request->filled('category_id')) {
             $query->where('category_id', $request->category_id);
         }
 
@@ -142,7 +146,73 @@ class IncidentController extends Controller
 
         return response()->json([
             'message' => 'Ocorrencia atualizada com sucesso.',
-            'incident' => $incident->fresh(),
+            'incident' => $incident->fresh()->load('category'),
+        ]);
+    }
+
+    public function updateCategory(UpdateIncidentCategoryRequest $request, Incident $incident): JsonResponse
+    {
+        $this->authorize('update', $incident);
+
+        $oldCategory = $incident->category;
+        $oldCategoryId = $incident->category_id;
+        $newCategory = Category::findOrFail($request->integer('category_id'));
+        $observation = $request->input('observation');
+
+        if ($oldCategoryId === null) {
+            $eventType = 'category_assigned';
+            $message = 'Categoria atribuída com sucesso.';
+        } elseif ((int) $oldCategoryId === (int) $newCategory->id) {
+            $eventType = 'category_confirmed';
+            $message = 'Categoria confirmada com sucesso.';
+        } else {
+            $eventType = 'category_corrected';
+            $message = 'Categoria corrigida com sucesso.';
+        }
+
+        $incident->update(['category_id' => $newCategory->id]);
+
+        $metadata = [
+            'source' => 'manual',
+            'previous_category_id' => $oldCategoryId,
+            'previous_category_name' => $oldCategory?->name,
+            'new_category_id' => $newCategory->id,
+            'new_category_name' => $newCategory->name,
+            'observation' => $observation,
+            'changed_at' => now()->toIso8601String(),
+        ];
+
+        $incident->logEvent(
+            type: $eventType,
+            description: $observation,
+            userId: auth()->id(),
+            oldValue: $oldCategory?->name,
+            newValue: $newCategory->name,
+            metadata: $metadata,
+        );
+
+        AuditService::log(
+            event: $eventType,
+            entityType: Incident::class,
+            entityId: $incident->id,
+            description: "{$message} Ocorrência {$incident->reference_code}.",
+            oldValues: [
+                'category_id' => $oldCategoryId,
+                'category_name' => $oldCategory?->name,
+            ],
+            newValues: [
+                'category_id' => $newCategory->id,
+                'category_name' => $newCategory->name,
+                'classification_source' => 'manual',
+                'observation' => $observation,
+                'changed_at' => $metadata['changed_at'],
+            ],
+            userId: auth()->id(),
+        );
+
+        return response()->json([
+            'message' => $message,
+            'incident' => $incident->fresh()->load('category'),
         ]);
     }
 

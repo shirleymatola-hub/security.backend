@@ -45,7 +45,7 @@ class StationController extends Controller
             ->toArray();
 
         $byCategory = Incident::where('police_station_id', $station->id)
-            ->join('categories', 'incidents.category_id', '=', 'categories.id')
+            ->leftJoin('categories', 'incidents.category_id', '=', 'categories.id')
             ->select('categories.name as category', DB::raw('count(*) as count'))
             ->groupBy('categories.name')
             ->orderByDesc('count')

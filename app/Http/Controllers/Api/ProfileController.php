@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Resources\UserResource;
+use App\Services\UserOperationalContextService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -17,11 +18,19 @@ use Illuminate\Validation\ValidationException;
  */
 class ProfileController extends Controller
 {
-    public function show(Request $request): JsonResponse
+    public function show(Request $request, UserOperationalContextService $context): JsonResponse
     {
+        $user = $request->user()->load('policeStation.district');
         return response()->json([
-            'user' => new UserResource($request->user()->load('policeStation')),
+            'user' => new UserResource($user),
+            'operational_context' => $context->forUser($user),
         ]);
+    }
+
+    public function operationalContext(Request $request, UserOperationalContextService $context): JsonResponse
+    {
+        $user = $request->user()->load('policeStation.district');
+        return response()->json($context->forUser($user));
     }
 
     /**

@@ -146,7 +146,7 @@ class AlertaOcorrencia extends Notification
             'ref' => $incident->reference_code,
             'priority' => $priority ? __($priority->label()) : (string) $incident->priority,
             'status' => $status ? __($status->label()) : (string) $incident->status,
-            'category' => $incident->category->name ?? __('Sem categoria'),
+            'category' => $incident->category->name ?? 'Por classificar',
             'place' => $incident->neighborhood ?: ($incident->address_detail ?: '-'),
             'station' => $incident->policeStation->name ?? '-',
         ];

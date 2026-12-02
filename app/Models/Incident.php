@@ -42,6 +42,21 @@ class Incident extends Model
         'is_public' => 'boolean',
     ];
 
+    protected $appends = [
+        'category_name',
+        'is_classified',
+    ];
+
+    public function getCategoryNameAttribute(): string
+    {
+        return $this->category?->name ?? 'Por classificar';
+    }
+
+    public function getIsClassifiedAttribute(): bool
+    {
+        return $this->category_id !== null;
+    }
+
     /**
      * Get the category of the incident.
      */
@@ -124,6 +139,16 @@ class Incident extends Model
     {
         $year = (int) date('Y');
         $prefix = sprintf('MC-%d-', $year);
+
+        if (DB::getDriverName() !== 'pgsql') {
+            $maxExisting = (int) DB::table('incidents')
+                ->where('reference_code', 'like', $prefix . '%')
+                ->pluck('reference_code')
+                ->map(static fn (string $code): int => (int) preg_replace('/\D+/', '', substr($code, strlen($prefix))))
+                ->max();
+
+            return sprintf('%s%04d', $prefix, $maxExisting + 1);
+        }
 
         $maxExisting = (int) DB::table('incidents')
             ->where('reference_code', 'like', $prefix . '%')

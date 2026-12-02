@@ -26,7 +26,7 @@ class OcorrenciaAtribuida extends Notification
             'message' => 'Uma ocorrência foi atribuída para si. Verifique os detalhes e assuma a investigação.',
             'incident_id' => $this->incident->id,
             'reference_code' => $this->incident->reference_code,
-            'category' => $this->incident->category->name ?? '-',
+            'category' => $this->incident->category->name ?? 'Por classificar',
             'priority' => $this->incident->priority,
             'address' => $this->incident->address_detail ?? $this->incident->neighborhood ?? '-',
             'description' => $this->incident->description,

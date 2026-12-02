@@ -1,4 +1,4 @@
-﻿<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="pt">
 <head>
     <meta charset="UTF-8">
@@ -117,7 +117,7 @@
                     <tr>
                         <td>{{ $incident->reference_code }}</td>
                         <td>{{ $incident->incident_date?->format('d/m/Y') ?? '-' }}</td>
-                        <td>{{ $incident->category?->name ?? '-' }}</td>
+                        <td>{{ $incident->category?->name ?? 'Por classificar' }}</td>
                         <td>{{ $incident->priority }}</td>
                         <td>{{ $incident->status }}</td>
                     </tr>

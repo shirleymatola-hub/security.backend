@@ -17,7 +17,9 @@ class IncidentController extends Controller
     {
         $query = Incident::where('is_public', true)->with('category');
 
-        if ($request->query('category_id')) {
+        if ($request->boolean('unclassified')) {
+            $query->whereNull('category_id');
+        } elseif ($request->query('category_id')) {
             $query->where('category_id', $request->query('category_id'));
         }
         if ($request->query('date_from')) {

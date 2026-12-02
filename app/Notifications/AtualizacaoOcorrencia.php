@@ -47,7 +47,7 @@ class AtualizacaoOcorrencia extends Notification
             'message' => $actionMessages[$this->action] ?? 'A ocorrência foi atualizada.',
             'incident_id' => $this->incident->id,
             'reference_code' => $this->incident->reference_code,
-            'category' => $this->incident->category->name ?? '-',
+            'category' => $this->incident->category->name ?? 'Por classificar',
             'priority' => $this->incident->priority,
             'status' => $this->incident->status,
             'address' => $this->incident->address_detail ?? $this->incident->neighborhood ?? '-',

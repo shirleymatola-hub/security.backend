@@ -48,10 +48,10 @@ class ReportController extends Controller
             'roles' => $this->data->roleCounts(),
             'total_incidents' => Incident::count(),
             'incidents_by_status' => $this->countBy('status', 'Desconhecido'),
-            'incidents_by_priority' => $this->countBy('priority', 'Desconhecida'),
+            'incidents_by_priority' => $this->countBy('priority', 'Por classificar'),
             'incidents_by_category' => Incident::query()
                 ->leftJoin('categories', 'categories.id', '=', 'incidents.category_id')
-                ->selectRaw("coalesce(categories.name, 'Desconhecida') as label, count(*) as total")
+                ->selectRaw("coalesce(categories.name, 'Por classificar') as label, count(*) as total")
                 ->groupBy('label')
                 ->orderByDesc('total')
                 ->pluck('total', 'label')

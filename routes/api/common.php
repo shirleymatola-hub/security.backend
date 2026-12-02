@@ -12,6 +12,7 @@ use App\Http\Controllers\ThemeController;
 // Perfil do utilizador autenticado (para enviar foto: POST com _method=PUT)
 Route::get('/profile', [ProfileController::class, 'show'])->name('profile.show');
 Route::put('/profile', [ProfileController::class, 'update'])->name('profile.update');
+Route::get('/profile/operational-context', [ProfileController::class, 'operationalContext'])->name('profile.operational-context');
 
 Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
 Route::put('/notifications/read-all', [NotificationController::class, 'markAllAsRead'])->name('notifications.read-all');

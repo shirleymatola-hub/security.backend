@@ -13,6 +13,10 @@ return [
     // Tile URL do OpenStreetMap
     'tile_url' => env('OSM_TILE_URL', 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'),
     'attribution' => '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    'nominatim' => [
+        'user_agent' => env('NOMINATIM_USER_AGENT', 'SMP-Matola/1.0'),
+        'cache_minutes' => (int) env('NOMINATIM_CACHE_MINUTES', 60),
+    ],
 
     // Centro padrão do mapa (Bairro Matola C, Moçambique)
     'default_center' => [

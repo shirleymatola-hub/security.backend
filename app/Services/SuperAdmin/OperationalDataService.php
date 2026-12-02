@@ -48,14 +48,15 @@ class OperationalDataService
     private ?array $districtNames = null;
 
     /** Todos os postos policiais (ativos e inativos), ordenados por id. */
-    public function stations(): array
+    public function stations(bool $onlyWithinAreaDeEstudo = false): array
     {
-        return PoliceStation::query()
-            ->select('id', 'name', 'code', 'address', 'phone', 'email', 'latitude', 'longitude', 'district_id', 'commander_id', 'is_active')
+        $q = PoliceStation::query()
+            ->select('id', 'name', 'code', 'address', 'phone', 'email', 'latitude', 'longitude', 'district_id', 'commander_id', 'is_active', 'tipo_posto', 'bairro')
             ->with(['district:id,name', 'commander:id,name'])
             ->withCount(['officers', 'incidents'])
-            ->orderBy('id')
-            ->get()
+            ->orderBy('id');
+        if ($onlyWithinAreaDeEstudo) { $q->withinAreaDeEstudo(); }
+        return $q->get()
             ->map(fn (PoliceStation $s) => [
                 'id' => $s->id,
                 'name' => $s->name,
@@ -69,6 +70,8 @@ class OperationalDataService
                 'district_name' => $s->district?->name,
                 'commander_id' => $s->commander_id,
                 'commander' => $s->commander ? ['id' => $s->commander->id, 'name' => $s->commander->name] : null,
+                'tipo_posto' => $s->tipo_posto,
+                'bairro' => $s->bairro,
                 'is_active' => (bool) $s->is_active,
                 'officers_count' => $s->officers_count,
                 'incidents_count' => $s->incidents_count,

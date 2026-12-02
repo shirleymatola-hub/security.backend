@@ -35,7 +35,7 @@ class MapController extends Controller
      */
     public function incidents(Request $request): JsonResponse
     {
-        $filters = $request->only(['category_id', 'priority', 'status', 'neighborhood']);
+        $filters = $request->only(['category_id', 'priority', 'status', 'neighborhood', 'unclassified']);
         $withinAreaDeEstudo = $request->boolean('area_de_estudo');
         $areaEstudoId = $request->filled('area_de_estudo_id') ? $request->integer('area_de_estudo_id') : null;
         $areaAtuacaoId = $request->filled('area_de_atuacao') ? $request->integer('area_de_atuacao') : null;
@@ -87,8 +87,13 @@ class MapController extends Controller
     public function stations(Request $request): JsonResponse
     {
         $mainOnly = $request->boolean('main_only', false);
-        $withinAreaDeEstudo = $request->boolean('area_de_estudo');
-        $geoJson = $this->mapService->getStationsGeoJson(null, $mainOnly, $withinAreaDeEstudo);
+        $withinAreaDeEstudo = $request->boolean('area_de_estudo', false);
+        $geoJson = $this->mapService->getStationsGeoJson(null, $mainOnly, $withinAreaDeEstudo, [
+            'include_postos' => $request->boolean('include_postos', false),
+            'include_sernic' => $request->boolean('include_sernic', false),
+            'operational_only' => $request->boolean('operational_only', $withinAreaDeEstudo),
+            'cartographic' => $request->boolean('cartographic', false),
+        ]);
 
         return response()->json($geoJson);
     }
@@ -99,7 +104,7 @@ class MapController extends Controller
      */
     public function sernic(Request $request): JsonResponse
     {
-        $withinAreaDeEstudo = $request->boolean('area_de_estudo');
+        $withinAreaDeEstudo = $request->boolean('area_de_estudo', false);
         $geoJson = $this->mapService->getSernicGeoJson($withinAreaDeEstudo);
 
         return response()->json($geoJson);
@@ -137,7 +142,7 @@ class MapController extends Controller
             return response()->json($result);
         }
 
-        return response()->json(['error' => 'Localização não encontrada'], 404);
+        return response()->json(['error' => 'Serviço de geocodificação indisponível'], 502);
     }
 
     private function jurisdictionStationId(Request $request): ?int

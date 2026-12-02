@@ -96,7 +96,7 @@ class ReportController extends Controller
                 fputcsv($file, [
                     $incident->reference_code,
                     $incident->title,
-                    $incident->category->name ?? '',
+                    $incident->category?->name ?? 'Por classificar'',
                     $incident->priority,
                     $incident->status,
                     $incident->incident_date?->format('d/m/Y H:i'),

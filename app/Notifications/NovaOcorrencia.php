@@ -28,11 +28,11 @@ class NovaOcorrencia extends Notification
             'message' => 'Uma nova denúncia foi registada e atribuída à sua unidade.',
             'incident_id' => $this->incident->id,
             'reference_code' => $this->incident->reference_code,
-            'category' => $this->incident->category->name ?? '-',
+            'category' => $this->incident->category->name ?? 'Por classificar',
             'priority' => $this->incident->priority,
             'address' => $this->incident->address_detail ?? $this->incident->neighborhood ?? '-',
             'incident_date' => $this->incident->incident_date?->format('d/m/Y H:i'),
-            'reported_by' => $this->incident->is_anonymous ? 'Anónimo' : ($reporter->name ?? '-'),
+            'reported_by' => $this->incident->is_anonymous ? 'Anónimo' : ($reporter->name ?? 'Por classificar'),
             'url' => $this->getRedirectUrl($notifiable),
         ];
     }

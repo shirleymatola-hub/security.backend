@@ -7,12 +7,14 @@ use App\Models\Incident;
 use App\Models\Neighborhood;
 use App\Services\AreaDeEstudoService;
 use App\Services\AuditService;
+use App\Services\IncidentCategoryClassifierService;
 use App\Services\IncidentLocationService;
 use App\Services\NotificationService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 /**
  * Denúncia anónima (antigas closures GET/POST /denuncia-anonima do routes/web.php).
@@ -21,7 +23,8 @@ class AnonymousReportController extends Controller
 {
     public function __construct(
         private readonly IncidentLocationService $locationService,
-        private readonly AreaDeEstudoService $areaDeEstudoService
+        private readonly AreaDeEstudoService $areaDeEstudoService,
+        private readonly IncidentCategoryClassifierService $classifier
     ) {
     }
 
@@ -67,6 +70,12 @@ class AnonymousReportController extends Controller
         $validated = $request->validate([
             'title' => 'nullable|string|max:255',
             'description' => 'required_without:audio_file|string|nullable',
+            'category_id' => [
+                'nullable',
+                Rule::exists('categories', 'id')->where(
+                    fn ($query) => $query->where('is_active', true)
+                ),
+            ],
             'latitude' => 'required|numeric|between:-90,90',
             'longitude' => 'required|numeric|between:-180,180',
             'address_detail' => 'nullable|string|max:255',
@@ -82,6 +91,7 @@ class AnonymousReportController extends Controller
             'longitude.required' => 'A longitude é obrigatória.',
             'longitude.numeric' => 'A longitude deve ser um número válido.',
             'longitude.between' => 'A longitude deve estar entre -180 e 180.',
+            'category_id.exists' => 'A categoria selecionada não existe ou está inactiva.',
         ]);
 
         $location = $this->locationService->resolve($validated['latitude'], $validated['longitude']);
@@ -95,17 +105,28 @@ class AnonymousReportController extends Controller
         $referenceCode = 'ANON-' . strtoupper(uniqid());
         $declaredNeighborhood = $validated['neighborhood'] ?? null;
 
+        $classification = $this->classifier->classify($description);
+        $categoryId = $validated['category_id'] ?? null;
+        $categorySource = $categoryId !== null ? 'manual' : null;
+
+        if ($categoryId === null && $classification->assignable) {
+            $categoryId = $classification->categoryId;
+            $categorySource = 'automatic';
+        }
+
         $incident = DB::transaction(function () use (
             $referenceCode,
             $description,
             $location,
             $validated,
-            $declaredNeighborhood
+            $declaredNeighborhood,
+            $categoryId
         ): Incident {
             $incident = Incident::create([
                 'reference_code' => $referenceCode,
                 'title' => 'Denúncia Anónima ' . $referenceCode,
                 'description' => $description,
+                'category_id' => $categoryId,
                 'priority' => 'medium',
                 'status' => 'pending',
                 'latitude' => $location['coordinates']['latitude'],
@@ -138,7 +159,43 @@ class AnonymousReportController extends Controller
             }
         }
 
-        $incident->refresh();
+        $incident->refresh()->load('category');
+
+        if ($categorySource === 'automatic') {
+            $incident->logEvent(
+                type: 'category_auto_assigned',
+                description: 'Categoria atribuída automaticamente pelo classificador.',
+                oldValue: null,
+                newValue: $incident->category?->name,
+                metadata: [
+                    'source' => 'automatic',
+                    'slug' => $classification->categorySlug,
+                    'confidence' => round($classification->confidence, 3),
+                    'score' => round($classification->score, 3),
+                    'matched_terms' => $classification->matchedTerms,
+                ],
+            );
+        } elseif ($categorySource === 'manual') {
+            $incident->logEvent(
+                type: 'category_manual_selected',
+                description: 'Categoria seleccionada no momento da denúncia.',
+                oldValue: null,
+                newValue: $incident->category?->name,
+                metadata: ['source' => 'manual'],
+            );
+        } else {
+            $incident->logEvent(
+                type: 'category_suggested',
+                description: 'Ocorrência mantida por classificar após análise automática.',
+                metadata: [
+                    'source' => 'automatic',
+                    'reason' => $classification->reason,
+                    'ambiguous' => $classification->ambiguous,
+                    'confidence' => round($classification->confidence, 3),
+                    'candidates' => $classification->candidates,
+                ],
+            );
+        }
 
         AuditService::log(
             event: 'incident_created',
@@ -148,6 +205,10 @@ class AnonymousReportController extends Controller
             newValues: [
                 'reference_code' => $incident->reference_code,
                 'category_id' => $incident->category_id,
+                'category_source' => $categorySource,
+                'classification_confidence' => round($classification->confidence, 3),
+                'classification_reason' => $classification->reason,
+                'classification_ambiguous' => $classification->ambiguous,
                 'priority' => $incident->priority,
                 'is_anonymous' => true,
                 'location_status' => $location['status'],
@@ -164,6 +225,15 @@ class AnonymousReportController extends Controller
         return response()->json([
             'message' => 'Denúncia anónima registada com sucesso. Obrigado pela sua colaboração.',
             'reference_code' => $incident->reference_code,
+            'category' => $incident->category ? [
+                'id' => $incident->category->id,
+                'name' => $incident->category->name,
+                'slug' => $incident->category->slug,
+            ] : null,
+            'category_name' => $incident->category_name,
+            'classification' => array_merge($classification->toArray(), [
+                'applied_source' => $categorySource,
+            ]),
         ], 201);
     }
 }

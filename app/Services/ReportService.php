@@ -30,9 +30,16 @@ class ReportService
         $investigating = $incidents->where('status', 'investigating')->count();
         $archived = $incidents->where('status', 'archived')->count();
 
-        $byCategory = $incidents->groupBy('category_id')->map(function ($group) {
+        $byCategory = $incidents->groupBy(function ($incident) {
+            return $incident->category_id === null
+                ? '__unclassified__'
+                : (string) $incident->category_id;
+        })->map(function ($group) {
+            $first = $group->first();
+
             return [
-                'category' => $group->first()->category->name ?? 'Desconhecida',
+                'category_id' => $first->category_id,
+                'category' => $first->category->name ?? 'Por classificar',
                 'count' => $group->count(),
             ];
         })->values()->sortByDesc('count')->values();
@@ -95,7 +102,7 @@ class ReportService
         }
         $categoryTrend = $categoryTrendQuery
             ->leftJoin('categories', 'incidents.category_id', '=', 'categories.id')
-            ->select(DB::raw("COALESCE(categories.name, 'Sem categoria') as name"), DB::raw('count(*) as total'))
+            ->select(DB::raw("COALESCE(categories.name, 'Por classificar') as name"), DB::raw('count(*) as total'))
             ->groupBy('name')
             ->pluck('total', 'name')
             ->toArray();
@@ -196,7 +203,7 @@ class ReportService
 
         $byCategory = $incidents->groupBy('category_id')->map(function ($group) {
             return [
-                'category' => $group->first()->category->name ?? 'Sem categoria',
+                'category' => $group->first()->category->name ?? 'Por classificar',
                 'count' => $group->count(),
             ];
         })->values()->sortByDesc('count')->values();
@@ -253,7 +260,7 @@ class ReportService
         }
         $categoryTrend = $categoryTrendQuery
             ->leftJoin('categories', 'incidents.category_id', '=', 'categories.id')
-            ->select(DB::raw("COALESCE(categories.name, 'Sem categoria') as name"), DB::raw('count(*) as total'))
+            ->select(DB::raw("COALESCE(categories.name, 'Por classificar') as name"), DB::raw('count(*) as total'))
             ->groupBy('name')
             ->pluck('total', 'name')
             ->toArray();
