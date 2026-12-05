@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Incident;
 use App\Models\PoliceStation;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class UserOperationalContextService
 {
@@ -30,20 +31,17 @@ class UserOperationalContextService
 
         $incidentsScope = $this->incidentsScope($user, $station);
         $neighbors = $this->neighborStations($station);
+        $hasConfirmedArea = $station ? !empty($areaAtuacao) : false;
+        $hierarchy = $this->hierarchyContext($station);
 
         return [
-            'subunidade' => $station ? [
-                'id' => $station->id,
-                'name' => $station->name,
-                'code' => $station->code,
-                'tipo_subunidade' => $station->tipo_posto,
-                'bairro_localizacao_fisica' => $station->bairro,
-                'latitude' => $station->latitude !== null ? (float)$station->latitude : null,
-                'longitude' => $station->longitude !== null ? (float)$station->longitude : null,
-                'contacto' => $station->phone ?: $station->email ?: null,
-                'district' => $station->district?->name,
-            ] : null,
+            'subunidade' => $station ? $this->stationSummary($station) : null,
+            'subunidade_policial_utilizador' => $station ? $this->stationSummary($station) : null,
+            'esquadra_tutela' => $hierarchy['esquadra_tutela'],
+            'postos_subordinados' => $hierarchy['postos_subordinados'],
+            'tutela_administrativa_confirmada' => $hierarchy['tutela_administrativa_confirmada'],
             'areas_atuacao' => $areaAtuacao,
+            'area_atuacao_confirmada' => $hasConfirmedArea,
             'incidents_no_ambito' => $incidentsScope,
             'subunidades_vizinhas' => $neighbors,
             'map_layers' => [
@@ -55,10 +53,72 @@ class UserOperationalContextService
                 'incidents' => $incidentsScope['can_view'],
                 'cobertura_1km_analitica' => true,
             ],
-            'notes' => [
+            'notes' => array_values(array_filter([
                 'responsabilidade_territorial' => 'Area de Actuacao',
                 'cobertura_1km' => 'analitica; nao determina responsabilidade',
-            ],
+                'hierarquia_policial' => 'apenas relacoes confirmadas; sem inferencia geografica',
+                !$station && $user->police_station_id
+                    ? 'subunidade_sem_area_de_estudo_confirmada'
+                    : null,
+                $station && !$hasConfirmedArea
+                    ? 'subunidade_sem_area_de_atuacao_confirmada'
+                    : null,
+                $station && $hierarchy['hierarchy_supported'] && !$hierarchy['tutela_administrativa_confirmada']
+                    ? 'tutela_administrativa_nao_confirmada'
+                    : null,
+                !$hierarchy['hierarchy_supported'] ? 'hierarquia_policial_indisponivel_na_base' : null,
+            ])),
+        ];
+    }
+
+    private function hierarchyContext(?PoliceStation $station): array
+    {
+        $supported = Schema::hasColumn('police_stations', 'parent_station_id');
+        if (!$supported || !$station) {
+            return [
+                'hierarchy_supported' => $supported,
+                'esquadra_tutela' => null,
+                'postos_subordinados' => [],
+                'tutela_administrativa_confirmada' => false,
+            ];
+        }
+
+        $parent = null;
+        if ($station->parent_station_id) {
+            $parent = PoliceStation::query()
+                ->select('id','name','code','tipo_posto','bairro','latitude','longitude','phone','email','district_id')
+                ->with('district:id,name')
+                ->find($station->parent_station_id);
+        }
+
+        $children = PoliceStation::query()
+            ->where('parent_station_id', $station->id)
+            ->where('is_active', true)
+            ->select('id','name','code','tipo_posto','bairro','latitude','longitude','phone','email','district_id')
+            ->with('district:id,name')
+            ->orderBy('name')
+            ->get();
+
+        return [
+            'hierarchy_supported' => true,
+            'esquadra_tutela' => $parent ? $this->stationSummary($parent) : null,
+            'postos_subordinados' => $children->map(fn ($s) => $this->stationSummary($s))->values()->all(),
+            'tutela_administrativa_confirmada' => $parent !== null,
+        ];
+    }
+
+    private function stationSummary(PoliceStation $station): array
+    {
+        return [
+            'id' => $station->id,
+            'name' => $station->name,
+            'code' => $station->code,
+            'tipo_subunidade' => $station->tipo_posto ?? null,
+            'bairro_localizacao_fisica' => $station->bairro ?? null,
+            'latitude' => $station->latitude !== null ? (float)$station->latitude : null,
+            'longitude' => $station->longitude !== null ? (float)$station->longitude : null,
+            'contacto' => $station->phone ?: $station->email ?: null,
+            'district' => $station->district?->name,
         ];
     }
 

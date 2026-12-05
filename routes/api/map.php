@@ -77,6 +77,12 @@ Route::name('api.')->group(function () {
         ->get('/area-de-atuacao', [AreaAtuacaoController::class, 'index'])
         ->name('area-de-atuacao');
 
+    // Contexto operacional e heatmap operacional (autenticados)
+    Route::middleware('auth:sanctum')->group(function () {
+        Route::get('/map/operational-context', [MapController::class, 'operationalContext'])->name('map.operational-context');
+        Route::get('/map/heatmap/operational', [MapController::class, 'operationalHeatmap'])->name('map.heatmap.operational');
+    });
+
     // Station coverage buffer
     Route::get('/map/station/{stationId}/coverage', [MapController::class, 'stationCoverage'])
         ->name('map.station.coverage');

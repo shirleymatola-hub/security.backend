@@ -20,17 +20,68 @@ class PoliceStation extends Model
         'latitude',
         'longitude',
         'district_id',
+        'parent_station_id',
         'commander_id',
         'is_active',
     ];
 
-    protected $casts = [
+        protected $casts = [
         'is_active' => 'boolean',
+        'latitude' => 'double',
+        'longitude' => 'double',
+        'parent_station_id' => 'integer',
     ];
+
+    public static function hierarchyColumnExists(): bool
+    {
+        static $exists = null;
+        if ($exists === null) {
+            $exists = \Illuminate\Support\Facades\Schema::hasColumn('police_stations', 'parent_station_id');
+        }
+        return $exists;
+    }
+
+    protected static function booted(): void
+    {
+        static::saving(function (self $station): void {
+            if (!self::hierarchyColumnExists()) {
+                return;
+            }
+            if ($station->parent_station_id === null) {
+                return;
+            }
+
+            $parentId = (int) $station->parent_station_id;
+            if ($station->exists && $parentId === (int) $station->getKey()) {
+                throw new \InvalidArgumentException('Uma subunidade não pode ser subordinada a si própria.');
+            }
+
+            $seen = $station->exists ? [(int) $station->getKey()] : [];
+            $cursor = $parentId;
+            while ($cursor !== null) {
+                if (in_array($cursor, $seen, true)) {
+                    throw new \InvalidArgumentException('Relacionamento circular detectado na hierarquia policial.');
+                }
+                $seen[] = $cursor;
+                $cursor = self::query()->whereKey($cursor)->value('parent_station_id');
+                $cursor = $cursor !== null ? (int) $cursor : null;
+            }
+        });
+    }
 
     /**
      * Get the district that owns the police station.
      */
+    public function parentStation(): BelongsTo
+    {
+        return $this->belongsTo(PoliceStation::class, 'parent_station_id');
+    }
+
+    public function childStations(): HasMany
+    {
+        return $this->hasMany(PoliceStation::class, 'parent_station_id');
+    }
+
     public function district(): BelongsTo
     {
         return $this->belongsTo(District::class);
@@ -81,11 +132,13 @@ class PoliceStation extends Model
      */
     public function scopeWithinStudyArea($query)
     {
-        $studyArea = config('map.study_area');
-        if ($studyArea) {
-            $query->whereBetween('latitude', [$studyArea['south_west']['lat'], $studyArea['north_east']['lat']])
-                ->whereBetween('longitude', [$studyArea['south_west']['lng'], $studyArea['north_east']['lng']]);
-        }
-        return $query;
+        return \App\Services\AreaDeEstudoSpatialFilter::apply($query, 'geometry', 'latitude', 'longitude');
     }
+
+    /** Alias explícito para contextos operacionais/cartográficos. */
+    public function scopeWithinAreaDeEstudo($query)
+    {
+        return $this->scopeWithinStudyArea($query);
+    }
+
 }

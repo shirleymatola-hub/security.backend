@@ -27,7 +27,7 @@ class SquadCommanderMapController extends Controller
     public function incidents(): JsonResponse
     {
         $station = $this->getCommanderStation();
-        $geoJson = $this->mapService->getIncidentsGeoJson($station->id);
+        $geoJson = $this->mapService->getIncidentsGeoJson($station->id, [], null, true);
 
         return response()->json($geoJson);
     }

@@ -20,8 +20,8 @@ class DashboardController extends Controller
     ) {}
 
     /**
-     * GET /api/manager/dashboard — dados de manager/dashboard.blade.php.
-     * "neighborhoods" é o mesmo GeoJSON de /api/map/neighborhoods (o frontend usa-o
+     * GET /api/manager/dashboard â€” dados de manager/dashboard.blade.php.
+     * "neighborhoods" Ã© o mesmo GeoJSON de /api/map/neighborhoods (o frontend usa-o
      * diretamente para a camada de nomes dos bairros).
      */
     public function index(): JsonResponse
@@ -50,7 +50,7 @@ class DashboardController extends Controller
             ->whereHas('roles', fn($q) => $q->where('name', 'police'))
             ->get();
 
-        // Correção: getStationCoverage(int) dava TypeError se o utilizador não tivesse posto.
+        // CorreÃ§Ã£o: getStationCoverage(int) dava TypeError se o utilizador nÃ£o tivesse posto.
         $stationCoverage = $stationId ? $this->mapService->getStationCoverage($stationId) : null;
         $agentIncidents = $this->mapService->getIncidentsGeoJson($stationId);
         $stations = $this->mapService->getStationsGeoJson($stationId);
@@ -83,3 +83,4 @@ class DashboardController extends Controller
         ]);
     }
 }
+

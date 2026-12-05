@@ -87,7 +87,12 @@ class DashboardController extends Controller
             'features' => $features->toArray(),
         ];
 
-        $stations = $this->mapService->getStationsGeoJson(null, true);
+        $stations = $this->mapService->getStationsGeoJson(null, true, true, [
+            'include_postos' => false,
+            'include_sernic' => false,
+            'operational_only' => true,
+            'cartographic' => true,
+        ]);
         $neighborhoods = $this->mapService->getNeighborhoodsGeoJson();
 
         $sernicUnit = null;

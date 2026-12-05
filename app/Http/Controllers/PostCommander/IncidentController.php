@@ -83,7 +83,9 @@ class IncidentController extends Controller
                     'station_name' => $incident->policeStation->name ?? '-',
                     'distance' => $distance,
                     'formatted_distance' => number_format($distance, 2, ',', '.'),
-                    'within_coverage' => $distance <= 1000,
+                    'within_coverage' => $distance <= 1000, // compat: analítico, não determina responsabilidade
+                        'analytical_only' => true,
+                        'coverage_radius_m' => 1000,
                 ];
             }
         }
@@ -154,7 +156,7 @@ class IncidentController extends Controller
     public function stationIncidents(MapService $mapService): JsonResponse
     {
         $stationId = auth()->user()->police_station_id;
-        $geoJson = $mapService->getIncidentsGeoJson($stationId);
+        $geoJson = $mapService->getIncidentsGeoJson($stationId, [], null, true);
 
         return response()->json($geoJson);
     }

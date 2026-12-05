@@ -60,7 +60,8 @@ class MapService
             PoliceJurisdictionSpatialFilter::apply($query, $jurisdictionStationId);
         }
 
-        if ($bounds) {
+        $hasCanonicalTerritorialFilter = $withinAreaDeEstudo || $areaEstudoId !== null || $areaAtuacaoId !== null || $jurisdictionStationId !== null;
+        if (!$hasCanonicalTerritorialFilter && $bounds) {
             $query->whereBetween('latitude', [$bounds['south_west']['lat'], $bounds['north_east']['lat']])
                 ->whereBetween('longitude', [$bounds['south_west']['lng'], $bounds['north_east']['lng']]);
         }
@@ -168,8 +169,19 @@ class MapService
         if ($includeSernic) { $types[] = "Investigação Criminal"; }
         $query->whereIn('tipo_posto', $types);
 
-        if ($mainOnly) {
-            $query->whereIn('id', [2, 7, 10, 11])->where('tipo_posto', 'Esquadra da PRM');
+        // Camada operacional/cartográfica: apenas esquadras com responsabilidade
+        // territorial confirmada na Área de Actuação (4 de referência).
+        $referenceOnly = $mainOnly || $operationalOnly || $cartographic;
+        if ($referenceOnly) {
+            $responsibleIds = $this->referenceEsquadraStationIds();
+            $query->where(function ($q) use ($responsibleIds, $stationId) {
+                $q->where('tipo_posto', '!=', 'Esquadra da PRM')
+                    ->orWhereIn('id', $responsibleIds ?: [0]);
+                // Preserva o contexto operacional do utilizador quando pede a própria subunidade.
+                if ($stationId) {
+                    $q->orWhere('id', $stationId);
+                }
+            });
         }
 
         $stations = $query->get();
@@ -190,9 +202,103 @@ class MapService
                 'geometry' => ['type' => 'Point', 'coordinates' => [(float) $station->longitude, (float) $station->latitude]],
                 'properties' => $props,
             ];
-        });
+        })->all();
 
-        return ['type' => 'FeatureCollection', 'features' => $features->toArray()];
+        if ($includePostos) {
+            $features = $this->mergeUnidadePolicialPostos($features, $withinAreaDeEstudo || $operationalOnly, $cartographic);
+        }
+
+        return ['type' => 'FeatureCollection', 'features' => array_values($features)];
+    }
+
+    private function mergeUnidadePolicialPostos(array $features, bool $withinAreaDeEstudo, bool $cartographic): array
+    {
+        $seen = [];
+        foreach ($features as $f) {
+            $p = $f['properties'] ?? [];
+            $type = $p['tipo_subunidade'] ?? $p['tipo_posto'] ?? '';
+            $coords = $f['geometry']['coordinates'] ?? [null,null];
+            $seen[$this->infraDedupKey($type, (float)($coords[1]??0), (float)($coords[0]??0))] = true;
+            $seen[$this->infraDedupKey($type, (float)($coords[1]??0), (float)($coords[0]??0), 4)] = true;
+        }
+
+        $q = \App\Models\UnidadePolicia::with(['policeStation:id,name,tipo_posto,phone,email,bairro,is_active', 'unidadePolicialBairros.areaDeEstudo']);
+        if ($withinAreaDeEstudo) { AreaDeEstudoSpatialFilter::apply($q, 'geom'); }
+        foreach ($q->get() as $unit) {
+            if ($unit->latitude === null || $unit->longitude === null) continue;
+            $tipo = $this->normalizeUnidadeTipo($unit);
+            if ($tipo !== 'Posto Policial da PRM') continue; // esquadras/SERNIC already represented from police_stations
+            $k6 = $this->infraDedupKey($tipo, (float)$unit->latitude, (float)$unit->longitude);
+            $k4 = $this->infraDedupKey($tipo, (float)$unit->latitude, (float)$unit->longitude, 4);
+            if (isset($seen[$k6]) || isset($seen[$k4])) continue;
+            $seen[$k6] = true; $seen[$k4] = true;
+
+            $physicalBairros = $unit->unidadePolicialBairros->pluck('areaDeEstudo.Bairro')->filter()->values()->all();
+            $tutela = $unit->policeStation?->tipo_posto === 'Esquadra da PRM' ? $unit->policeStation?->name : null;
+            $props = $cartographic ? [
+                'id' => 'unidade-'.$unit->id,
+                'source' => 'unidades_policiais',
+                'source_id' => $unit->id,
+                'name' => $unit->unidade_policial,
+                'tipo_subunidade' => $tipo,
+                'bairro_localizacao_fisica' => $physicalBairros[0] ?? null,
+                'esquadra_tutela_confirmada' => $tutela,
+                'police_station_id' => $unit->police_station_id,
+                'areas_atuacao' => [],
+                'bairros_atuacao' => [],
+                'contacto' => $unit->contacto_telefonico ?: ($unit->policeStation?->phone ?: $unit->policeStation?->email),
+                'address' => $unit->localizacao_referencia,
+                'is_active' => true,
+            ] : [
+                'id' => 'unidade-'.$unit->id,
+                'source' => 'unidades_policiais',
+                'name' => $unit->unidade_policial,
+                'code' => null,
+                'address' => $unit->localizacao_referencia,
+                'phone' => $unit->contacto_telefonico,
+                'email' => null,
+                'district' => null,
+                'commander' => null,
+                'tipo_posto' => $tipo,
+                'police_station_id' => $unit->police_station_id,
+                'esquadra_tutela' => $unit->esquadra_tutela,
+            ];
+            $features[] = [
+                'type' => 'Feature',
+                'geometry' => ['type' => 'Point', 'coordinates' => [(float)$unit->longitude, (float)$unit->latitude]],
+                'properties' => $props,
+            ];
+        }
+        return $features;
+    }
+
+    private function normalizeUnidadeTipo(\App\Models\UnidadePolicia $unit): string
+    {
+        $name = (string) $unit->unidade_policial;
+        $psTipo = $unit->policeStation?->tipo_posto;
+        if ($psTipo === "Investigação Criminal" || stripos($name, 'sernic') !== false) return "Investigação Criminal";
+        $isEsquadra = $psTipo === 'Esquadra da PRM' && $unit->policeStation
+            && $unit->policeStation->latitude !== null && $unit->policeStation->longitude !== null
+            && round((float)$unit->latitude,6) === round((float)$unit->policeStation->latitude,6)
+            && round((float)$unit->longitude,6) === round((float)$unit->policeStation->longitude,6);
+        if ($isEsquadra || preg_match('/^\s*esquadra\b/i', $name) === 1) return 'Esquadra da PRM';
+        return 'Posto Policial da PRM';
+    }
+
+    private function infraDedupKey(string $type, float $lat, float $lng, int $precision = 6): string
+    {
+        return $type.'|'.round($lat,$precision).'|'.round($lng,$precision);
+    }
+
+    /** @return array<int> IDs de esquadras com responsabilidade territorial na Área de Actuação. */
+    private function referenceEsquadraStationIds(): array
+    {
+        return array_values(array_map('intval', DB::table('Area de Actuacao')
+            ->whereNotNull('police_station_id')
+            ->distinct()
+            ->orderBy('police_station_id')
+            ->pluck('police_station_id')
+            ->all()));
     }
 
     /** @param array<int> $stationIds @return array<int,array<int,array<string,mixed>>> */
@@ -263,14 +369,18 @@ class MapService
     /**
      * Get heatmap data (lat/lng pairs)
      */
-    public function getHeatmapData(?int $stationId = null): array
+    public function getHeatmapData(?int $stationId = null, bool $withinAreaDeEstudo = false): array
     {
         $bounds = config('map.bounds');
         $query = Incident::whereNotNull('latitude')
             ->whereNotNull('longitude')
             ->where('is_public', true);
 
-        if ($bounds) {
+        if ($withinAreaDeEstudo) {
+            AreaDeEstudoSpatialFilter::apply($query);
+        }
+
+        if (!$withinAreaDeEstudo && $bounds) {
             $query->whereBetween('latitude', [$bounds['south_west']['lat'], $bounds['north_east']['lat']])
                 ->whereBetween('longitude', [$bounds['south_west']['lng'], $bounds['north_east']['lng']]);
         }
@@ -368,22 +478,18 @@ class MapService
     /**
      * Get all active stations coverage buffers (1km) as GeoJSON FeatureCollection
      */
-    public function getAllStationsCoverage(): array
+    public function getAllStationsCoverage(bool $withinAreaDeEstudo = true): array
     {
-        $studyArea = config('map.study_area');
         $sql = "SELECT psc.id, psc.name, psc.code, psc.address,
                    ST_AsGeoJSON(psc.buffer_1km) AS buffer_1km
                 FROM police_station_coverage psc
                 JOIN police_stations ps ON ps.id = psc.id
-                WHERE psc.is_active = true";
+                WHERE psc.is_active = true
+                  AND ps.latitude IS NOT NULL AND ps.longitude IS NOT NULL";
         $bindings = [];
 
-        if ($studyArea) {
-            $sql .= " AND ps.latitude BETWEEN ? AND ? AND ps.longitude BETWEEN ? AND ?";
-            $bindings[] = $studyArea['south_west']['lat'];
-            $bindings[] = $studyArea['north_east']['lat'];
-            $bindings[] = $studyArea['south_west']['lng'];
-            $bindings[] = $studyArea['north_east']['lng'];
+        if ($withinAreaDeEstudo) {
+            $sql .= ' AND EXISTS (SELECT 1 FROM "Area de Estudo" ae WHERE ae.geom IS NOT NULL AND ST_IsValid(ae.geom) AND ST_SRID(ae.geom) > 0 AND ST_Covers(ST_Transform(ae.geom, 4326), ST_SetSRID(ST_MakePoint(ps.longitude, ps.latitude), 4326)))';
         }
 
         $rows = DB::select($sql, $bindings);
@@ -397,6 +503,7 @@ class MapService
                 'station_code' => $row->code,
                 'address' => $row->address,
                 'radius' => '1000m',
+                'analitica' => true,
             ],
         ], $rows);
 

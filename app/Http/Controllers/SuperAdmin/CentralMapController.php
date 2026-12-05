@@ -21,13 +21,13 @@ class CentralMapController extends Controller
     ) {
     }
 
-    /** GET /api/super-admin/map — todas as camadas do Mapa Central de Supervisão. */
+    /** GET /api/super-admin/map â€” todas as camadas do Mapa Central de SupervisÃ£o. */
     public function index(): JsonResponse
     {
         $errors = [];
 
-        $districts = $this->attempt(fn () => $this->data->districts(), [], 'Não foi possível carregar os distritos.', $errors);
-        $stations = $this->attempt(fn () => $this->data->stations(), [], 'Não foi possível carregar os postos policiais.', $errors);
+        $districts = $this->attempt(fn () => $this->data->districts(), [], 'NÃ£o foi possÃ­vel carregar os distritos.', $errors);
+        $stations = $this->attempt(fn () => $this->data->stations(), [], 'NÃ£o foi possÃ­vel carregar os postos policiais.', $errors);
 
         $neighborhoods = $this->attempt(fn () => Neighborhood::query()
             ->select('id', 'name', 'district_id', 'latitude', 'longitude', 'boundary')
@@ -43,12 +43,12 @@ class CentralMapController extends Controller
                 'longitude' => $n->longitude !== null ? (float) $n->longitude : null,
                 'boundary' => is_string($n->boundary) ? json_decode($n->boundary, true) : $n->boundary,
             ])
-            ->all(), [], 'Não foi possível carregar os bairros.', $errors);
+            ->all(), [], 'NÃ£o foi possÃ­vel carregar os bairros.', $errors);
 
         $geoJson = $this->attempt(
             fn () => $this->map->getNeighborhoodsGeoJson(),
             ['type' => 'FeatureCollection', 'features' => []],
-            'Não foi possível obter a geometria dos bairros.',
+            'NÃ£o foi possÃ­vel obter a geometria dos bairros.',
             $errors,
         );
 
@@ -62,9 +62,9 @@ class CentralMapController extends Controller
             'category_color' => $item['category']['color'] ?? null,
             'latitude' => (float) $item['latitude'],
             'longitude' => (float) $item['longitude'],
-        ], $this->incidents->getMapData(withinStudyArea: true)), [], 'Não foi possível carregar as ocorrências.', $errors);
+        ], $this->incidents->getMapData(withinStudyArea: true)), [], 'NÃ£o foi possÃ­vel carregar as ocorrÃªncias.', $errors);
 
-        $heatmap = $this->attempt(fn () => $this->incidents->getHeatmapData(withinStudyArea: true), [], 'Não foi possível carregar o mapa de calor.', $errors);
+        $heatmap = $this->attempt(fn () => $this->incidents->getHeatmapData(withinStudyArea: true), [], 'NÃ£o foi possÃ­vel carregar o mapa de calor.', $errors);
 
         return response()->json([
             'districts' => $districts,
@@ -77,21 +77,21 @@ class CentralMapController extends Controller
         ]);
     }
 
-    /** GET /api/super-admin/map/infraestruturas — infra-estruturas policiais da Área de Estudo. */
+    /** GET /api/super-admin/map/infraestruturas â€” infra-estruturas policiais da Ãrea de Estudo. */
     public function infraestruturas(): JsonResponse
     {
         $errors = [];
         $collection = $this->attempt(
             fn () => $this->infrastructure->features(true),
             ['type' => 'FeatureCollection', 'features' => [], 'metadata' => []],
-            'Não foi possível carregar as infra-estruturas policiais.',
+            'NÃ£o foi possÃ­vel carregar as infra-estruturas policiais.',
             $errors,
         );
 
         return response()->json($collection + ['errors' => array_values(array_unique($errors))]);
     }
 
-    /** Executa uma consulta; em caso de erro devolve o valor por omissão e regista a mensagem. */
+    /** Executa uma consulta; em caso de erro devolve o valor por omissÃ£o e regista a mensagem. */
     private function attempt(callable $callback, mixed $default, string $message, array &$errors): mixed
     {
         try {
@@ -104,3 +104,4 @@ class CentralMapController extends Controller
         }
     }
 }
+

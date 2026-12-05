@@ -76,7 +76,7 @@ class MapController extends Controller
      */
     public function stationIncidents(int $stationId): JsonResponse
     {
-        $geoJson = $this->mapService->getIncidentsGeoJson($stationId);
+        $geoJson = $this->mapService->getIncidentsGeoJson($stationId, [], null, true);
 
         return response()->json($geoJson);
     }
@@ -100,7 +100,7 @@ class MapController extends Controller
 
     /**
      * Get SERNIC unit as GeoJSON for the map layer.
-     * Returns only police stations with tipo_posto = 'Investigação Criminal'.
+     * Returns only police stations with tipo_posto = 'Investiga├º├úo Criminal'.
      */
     public function sernic(Request $request): JsonResponse
     {
@@ -125,10 +125,66 @@ class MapController extends Controller
      */
     public function heatmap(): JsonResponse
     {
-        $stationId = auth()->user()?->police_station_id;
-        $data = $this->mapService->getHeatmapData($stationId);
+        // Endpoint público: apenas dados públicos agregados, sem escopo operacional por utilizador.
+        $data = $this->mapService->getHeatmapData(null, true);
 
         return response()->json($data);
+    }
+
+    public function operationalHeatmap(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user) {
+            return response()->json(['message' => 'Unauthenticated.'], 401);
+        }
+
+        if ($user->hasAnyRole(['super_admin', 'admin'])) {
+            return response()->json($this->mapService->getHeatmapData(null, true));
+        }
+
+        if ($user->hasRole('district_commander') && $user->district_id) {
+            $stationIds = \App\Models\PoliceStation::where('district_id', $user->district_id)->withinAreaDeEstudo()->pluck('id')->all();
+            return response()->json($this->heatmapForStations($stationIds));
+        }
+
+        if ($user->hasAnyRole(['manager', 'police', 'post_commander', 'squad_commander']) && $user->police_station_id) {
+            return response()->json($this->mapService->getHeatmapData((int) $user->police_station_id, true));
+        }
+
+        if ($user->hasRole('sernic_officer')) {
+            $rows = \App\Models\Incident::where('assigned_to', $user->id)
+                ->whereNotNull('latitude')->whereNotNull('longitude')
+                ->select(['latitude', 'longitude', 'priority'])->get();
+            return response()->json($rows->map(fn ($incident) => [
+                'lat' => (float) $incident->latitude,
+                'lng' => (float) $incident->longitude,
+                'intensity' => match ($incident->priority) {
+                    'urgent' => 1.0, 'high' => 0.8, 'medium' => 0.5, 'low' => 0.3, default => 0.5,
+                },
+            ])->values()->all());
+        }
+
+        return response()->json(['message' => 'Acesso não autorizado.'], 403);
+    }
+
+    private function heatmapForStations(array $stationIds): array
+    {
+        if ($stationIds === []) {
+            return [];
+        }
+
+        return \App\Models\Incident::whereIn('police_station_id', $stationIds)
+            ->whereNotNull('latitude')->whereNotNull('longitude')
+            ->where('is_public', true)
+            ->select(['latitude', 'longitude', 'priority'])
+            ->get()
+            ->map(fn ($incident) => [
+                'lat' => (float) $incident->latitude,
+                'lng' => (float) $incident->longitude,
+                'intensity' => match ($incident->priority) {
+                    'urgent' => 1.0, 'high' => 0.8, 'medium' => 0.5, 'low' => 0.3, default => 0.5,
+                },
+            ])->values()->all();
     }
 
     /**
@@ -142,7 +198,7 @@ class MapController extends Controller
             return response()->json($result);
         }
 
-        return response()->json(['error' => 'Serviço de geocodificação indisponível'], 502);
+        return response()->json(['error' => 'Servi?o de geocodifica??o indispon?vel.'], 502);
     }
 
     private function jurisdictionStationId(Request $request): ?int
@@ -175,7 +231,7 @@ class MapController extends Controller
             return response()->json($coverage);
         }
 
-        return response()->json(['error' => 'Cobertura não encontrada para este posto'], 404);
+        return response()->json(['error' => 'Cobertura n?o encontrada para este posto.'], 404);
     }
 
     /**
@@ -183,9 +239,22 @@ class MapController extends Controller
      */
     public function allStationsCoverage(): JsonResponse
     {
-        $coverage = $this->mapService->getAllStationsCoverage();
+        $coverage = $this->mapService->getAllStationsCoverage(true);
 
         return response()->json($coverage);
+    }
+
+    /**
+     * Operational context for the authenticated user (read-only, no permission expansion).
+     */
+    public function operationalContext(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        if (!$user) {
+            return response()->json(['message' => 'Unauthenticated.'], 401);
+        }
+
+        return response()->json(app(\App\Services\UserOperationalContextService::class)->forUser($user));
     }
 
     /**
@@ -199,6 +268,6 @@ class MapController extends Controller
             return response()->json($boundary);
         }
 
-        return response()->json(['error' => 'Distrito não encontrado'], 404);
+        return response()->json(['error' => 'Distrito n?o encontrado.'], 404);
     }
 }
