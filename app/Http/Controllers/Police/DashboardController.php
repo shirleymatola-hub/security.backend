@@ -36,7 +36,11 @@ class DashboardController extends Controller
 
         $stationCoverage = $this->mapService->getStationCoverage($stationId);
 
-        $agentIncidents = $this->mapService->getIncidentsGeoJson($stationId, [], null, true);
+        $agentIncidents = $this->mapService->getIncidentsGeoJson($stationId, [], null, true, null, null, null, [
+            'public_only' => false,
+            'include_private' => true,
+            'viewer_user_id' => $userId,
+        ]);
 
         $stations = $this->mapService->getStationsGeoJson($stationId, false, true, [
             'include_postos' => true,

@@ -28,7 +28,9 @@ class MapService
     }
 
     /**
-     * Get all incidents as GeoJSON for Leaflet
+     * Get incidents as GeoJSON for Leaflet.
+     *
+     * @param array $options public_only (default true), include_private (default false, ignored without explicit opt-in), viewer_user_id (adds is_assigned_to_me)
      */
     public function getIncidentsGeoJson(
         ?int $stationId = null,
@@ -37,12 +39,20 @@ class MapService
         bool $withinAreaDeEstudo = false,
         ?int $areaAtuacaoId = null,
         ?int $areaEstudoId = null,
-        ?int $jurisdictionStationId = null
+        ?int $jurisdictionStationId = null,
+        array $options = []
     ): array {
         $bounds = config('map.bounds');
         $query = Incident::whereNotNull('latitude')
-            ->whereNotNull('longitude')
-            ->where('is_public', true);
+            ->whereNotNull('longitude');
+
+        $publicOnly = (bool) ($options['public_only'] ?? true);
+        $includePrivate = (bool) ($options['include_private'] ?? false);
+        if ($publicOnly || !$includePrivate) {
+            $query->where('is_public', true);
+        }
+
+        $viewerUserId = isset($options['viewer_user_id']) ? (int) $options['viewer_user_id'] : null;
 
         if ($withinAreaDeEstudo) {
             AreaDeEstudoSpatialFilter::apply($query);
@@ -99,8 +109,37 @@ class MapService
         $incidents = $query->with('category:id,name,slug,color,icon')->get();
 
 
-        $features = $incidents->map(function ($incident) {
+        $features = $incidents->map(function ($incident) use ($viewerUserId, $publicOnly, $includePrivate) {
             $category = $incident->category;
+
+            $properties = [
+                'id' => $incident->id,
+                'reference_code' => $incident->reference_code,
+                'title' => $incident->title,
+                'description' => $incident->description,
+                'priority' => $incident->priority,
+                'status' => $incident->status,
+                'category' => $category?->name ?? 'Por classificar',
+                'category_id' => $category?->id,
+                'category_slug' => $category?->slug,
+                'category_color' => $category?->color ?? '#737780',
+                'category_icon' => $category?->icon ?? 'help',
+                'address' => $incident->address_detail,
+                'neighborhood' => $incident->neighborhood,
+                'area_estudo_id' => $incident->area_estudo_id,
+                'incident_date' => $incident->incident_date?->format('d/m/Y H:i'),
+                'marker_color' => config("map.marker_colors.{$incident->priority}", '#115cb9'),
+            ];
+
+            if (!$publicOnly && $includePrivate) {
+                $properties['is_public'] = (bool) $incident->is_public;
+                $properties['police_station_id'] = $incident->police_station_id;
+            }
+
+            if ($viewerUserId !== null) {
+                $properties['is_assigned_to_me'] = $incident->assigned_to !== null
+                    && (int) $incident->assigned_to === $viewerUserId;
+            }
 
             return [
                 'type' => 'Feature',
@@ -111,24 +150,7 @@ class MapService
                         (float) $incident->latitude,
                     ],
                 ],
-                'properties' => [
-                    'id' => $incident->id,
-                    'reference_code' => $incident->reference_code,
-                    'title' => $incident->title,
-                    'description' => $incident->description,
-                    'priority' => $incident->priority,
-                    'status' => $incident->status,
-                    'category' => $category?->name ?? 'Por classificar',
-                    'category_id' => $category?->id,
-                    'category_slug' => $category?->slug,
-                    'category_color' => $category?->color ?? '#737780',
-                    'category_icon' => $category?->icon ?? 'help',
-                    'address' => $incident->address_detail,
-                    'neighborhood' => $incident->neighborhood,
-                    'area_estudo_id' => $incident->area_estudo_id,
-                    'incident_date' => $incident->incident_date?->format('d/m/Y H:i'),
-                    'marker_color' => config("map.marker_colors.{$incident->priority}", '#115cb9'),
-                ],
+                'properties' => $properties,
             ];
         });
 

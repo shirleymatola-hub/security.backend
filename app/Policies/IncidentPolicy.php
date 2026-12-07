@@ -69,7 +69,7 @@ class IncidentPolicy
         }
 
         if ($user->hasRole('sernic_officer')) {
-            return true;
+            return (int) $incident->assigned_to === (int) $user->id;
         }
 
         return $incident->is_public || $incident->reported_by === $user->id;

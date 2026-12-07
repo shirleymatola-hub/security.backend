@@ -52,7 +52,7 @@ class CentralMapController extends Controller
             $errors,
         );
 
-        $incidents = $this->attempt(fn () => array_map(fn ($item) => [
+                $incidents = $this->attempt(fn () => array_map(fn ($item) => [
             'id' => $item['id'],
             'reference_code' => $item['reference_code'],
             'title' => $item['title'],
@@ -62,7 +62,10 @@ class CentralMapController extends Controller
             'category_color' => $item['category']['color'] ?? null,
             'latitude' => (float) $item['latitude'],
             'longitude' => (float) $item['longitude'],
-        ], $this->incidents->getMapData(withinStudyArea: true)), [], 'NÃ£o foi possÃ­vel carregar as ocorrÃªncias.', $errors);
+            'is_public' => (bool) ($item['is_public'] ?? false),
+            'police_station_id' => $item['police_station_id'] ?? null,
+            'area_estudo_id' => $item['area_estudo_id'] ?? null,
+        ], $this->incidents->getMapData(withinStudyArea: true)), [], 'Nao foi possivel carregar as ocorrencias.', $errors);
 
         $heatmap = $this->attempt(fn () => $this->incidents->getHeatmapData(withinStudyArea: true), [], 'NÃ£o foi possÃ­vel carregar o mapa de calor.', $errors);
 
@@ -75,6 +78,26 @@ class CentralMapController extends Controller
             'heatmap' => $heatmap,
             'errors' => array_values(array_unique($errors)),
         ]);
+    }
+
+    /** GET /api/super-admin/map/incidents - GeoJSON autenticado (super_admin), inclui privadas, Area de Estudo por defeito. */
+    public function incidents(\Illuminate\Http\Request $request): JsonResponse
+    {
+        $filters = $request->only(['category_id', 'priority', 'status', 'neighborhood', 'unclassified']);
+        $geoJson = $this->map->getIncidentsGeoJson(
+            null,
+            $filters,
+            null,
+            $request->boolean('area_de_estudo', true),
+            $request->filled('area_de_atuacao') ? $request->integer('area_de_atuacao') : null,
+            $request->filled('area_de_estudo_id') ? $request->integer('area_de_estudo_id') : null,
+            $request->filled('jurisdiction_station_id') ? $request->integer('jurisdiction_station_id') : null,
+            [
+                'public_only' => false,
+                'include_private' => true,
+            ]
+        );
+        return response()->json($geoJson);
     }
 
     /** GET /api/super-admin/map/infraestruturas â€” infra-estruturas policiais da Ãrea de Estudo. */

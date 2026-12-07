@@ -10,6 +10,7 @@ use App\Http\Controllers\Admin\ReportController;
 // Incluído em routes/api.php dentro do grupo auth:sanctum → URL final: /api/admin/...
 Route::middleware('role:admin')->prefix('admin')->name('admin.')->group(function () {
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
+    Route::get('/incidents-map', [DashboardController::class, 'incidentsMap'])->name('incidents.map');
 
     // Dados dos formulários (antes eram as páginas create/edit do Route::resource).
     // Registados antes do apiResource para "create" não ser lido como {id}.

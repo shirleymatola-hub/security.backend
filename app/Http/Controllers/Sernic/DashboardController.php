@@ -78,6 +78,7 @@ class DashboardController extends Controller
                     'neighborhood' => $incident->neighborhood,
                     'incident_date' => $incident->incident_date?->format('d/m/Y H:i'),
                     'marker_color' => config("map.marker_colors.{$incident->priority}", '#115cb9'),
+                    'is_assigned_to_me' => true,
                 ],
             ];
         });

@@ -52,7 +52,11 @@ class DashboardController extends Controller
 
         // CorreÃ§Ã£o: getStationCoverage(int) dava TypeError se o utilizador nÃ£o tivesse posto.
         $stationCoverage = $stationId ? $this->mapService->getStationCoverage($stationId) : null;
-        $agentIncidents = $this->mapService->getIncidentsGeoJson($stationId);
+        $agentIncidents = $this->mapService->getIncidentsGeoJson($stationId, [], null, true, null, null, null, [
+            'public_only' => false,
+            'include_private' => true,
+            'viewer_user_id' => auth()->id(),
+        ]);
         $stations = $this->mapService->getStationsGeoJson($stationId);
         $neighborhoods = $this->mapService->getNeighborhoodsGeoJson();
 

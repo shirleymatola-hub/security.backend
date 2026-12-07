@@ -9,20 +9,18 @@ use App\Models\User;
 use App\Http\Requests\ManagerUpdateIncidentRequest;
 use App\Http\Requests\UpdateIncidentCategoryRequest;
 use App\Services\AuditService;
+use App\Services\IncidentAssignmentService;
 use App\Services\NotificationService;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class IncidentController extends Controller
 {
     use AuthorizesRequests;
 
-    /**
-     * GET /api/manager/incidents — lista paginada (manager/incidents/index.blade.php).
-     * "categories" substitui o \App\Models\Category::all() que a view fazia.
-     */
     public function index(Request $request): JsonResponse
     {
         $stationId = auth()->user()->police_station_id;
@@ -87,18 +85,20 @@ class IncidentController extends Controller
                     'station_name' => $incident->policeStation->name ?? '-',
                     'distance' => $distance,
                     'formatted_distance' => number_format($distance, 2, ',', '.'),
-                    'within_coverage' => $distance <= 1000, // compat: analítico, não determina responsabilidade
-                        'analytical_only' => true,
-                        'coverage_radius_m' => 1000,
+                    'within_coverage' => $distance <= 1000,
+                    'analytical_only' => true,
+                    'coverage_radius_m' => 1000,
                 ];
             }
         }
 
         $stationOfficers = User::where('police_station_id', auth()->user()->police_station_id)
+            ->where('status', 'active')
             ->whereHas('roles', fn($q) => $q->where('name', 'police'))
             ->get();
 
-        $sernicOfficers = User::whereHas('roles', fn($q) => $q->where('name', 'sernic_officer'))
+        $sernicOfficers = User::where('status', 'active')
+            ->whereHas('roles', fn($q) => $q->where('name', 'sernic_officer'))
             ->get();
 
         return response()->json([
@@ -109,9 +109,6 @@ class IncidentController extends Controller
         ]);
     }
 
-    // edit(): removido — usava a view manager.incidents.edit, que nunca existiu
-    // (o formulário de atualização está na página de detalhe).
-
     public function update(ManagerUpdateIncidentRequest $request, Incident $incident): JsonResponse
     {
         $this->authorize('update', $incident);
@@ -119,36 +116,53 @@ class IncidentController extends Controller
         $oldStatus = $incident->status;
         $oldPriority = $incident->priority;
 
-        $incident->updates()->create([
-            'user_id' => auth()->id(),
-            'status' => $request->status,
-            'observation' => $request->observation,
-        ]);
-
-        $incident->update([
-            'status' => $request->status,
-            'priority' => $request->priority,
-        ]);
-
-        if ($oldStatus !== $request->status) {
-            $incident->logEvent('status_changed', $request->observation, auth()->id(), $oldStatus, $request->status);
+        if (in_array($oldStatus, ['resolved', 'archived'], true) && $request->status !== $oldStatus) {
+            throw ValidationException::withMessages(['status' => 'Reabertura de ocorrência concluída/arquivada requer fluxo autorizado.']);
         }
 
-        if ($oldPriority !== $request->priority) {
-            $incident->logEvent('priority_changed', "Prioridade alterada de {$oldPriority} para {$request->priority}", auth()->id(), $oldPriority, $request->priority);
-        }
+        DB::transaction(function () use ($request, $incident, $oldStatus, $oldPriority) {
+            $incident->updates()->create([
+                'user_id' => auth()->id(),
+                'status' => $request->status,
+                'observation' => $request->observation,
+            ]);
 
-        if ($request->status === 'resolved') {
-            $incident->update(['resolved_at' => now()]);
-            $incident->logEvent('resolved', $request->observation, auth()->id());
-            NotificationService::notifyResolved($incident, $request->observation);
-        } else {
-            NotificationService::notifyStatusChanged($incident, $request->observation);
+            $updates = [
+                'status' => $request->status,
+                'priority' => $request->priority,
+            ];
+            if ($request->status === 'resolved' && $oldStatus !== 'resolved') {
+                $updates['resolved_at'] = now();
+            }
+            if ($oldStatus === 'resolved' && $request->status !== 'resolved') {
+                $updates['resolved_at'] = null;
+            }
+
+            $incident->update($updates);
+
+            if ($oldStatus !== $request->status) {
+                $incident->logEvent('status_changed', $request->observation, auth()->id(), $oldStatus, $request->status);
+            }
+
+            if ($oldPriority !== $request->priority) {
+                $incident->logEvent('priority_changed', "Prioridade alterada de {$oldPriority} para {$request->priority}", auth()->id(), $oldPriority, $request->priority);
+            }
+
+            if ($request->status === 'resolved' && $oldStatus !== 'resolved') {
+                $incident->logEvent('resolved', $request->observation, auth()->id());
+            }
+        });
+
+        $fresh = $incident->fresh()->load('category');
+        if ($request->status === 'resolved' && $oldStatus !== 'resolved') {
+            NotificationService::notifyResolved($fresh, $request->observation);
+        } elseif ($oldStatus !== $request->status) {
+            NotificationService::notifyStatusChanged($fresh, $request->observation);
         }
 
         return response()->json([
             'message' => 'Ocorrencia atualizada com sucesso.',
-            'incident' => $incident->fresh()->load('category'),
+            'incident' => $fresh,
         ]);
     }
 
@@ -172,8 +186,6 @@ class IncidentController extends Controller
             $message = 'Categoria corrigida com sucesso.';
         }
 
-        $incident->update(['category_id' => $newCategory->id]);
-
         $metadata = [
             'source' => 'manual',
             'previous_category_id' => $oldCategoryId,
@@ -184,33 +196,37 @@ class IncidentController extends Controller
             'changed_at' => now()->toIso8601String(),
         ];
 
-        $incident->logEvent(
-            type: $eventType,
-            description: $observation,
-            userId: auth()->id(),
-            oldValue: $oldCategory?->name,
-            newValue: $newCategory->name,
-            metadata: $metadata,
-        );
+        DB::transaction(function () use ($incident, $newCategory, $eventType, $message, $metadata, $oldCategoryId, $oldCategory, $observation) {
+            $incident->update(['category_id' => $newCategory->id]);
 
-        AuditService::log(
-            event: $eventType,
-            entityType: Incident::class,
-            entityId: $incident->id,
-            description: "{$message} Ocorrência {$incident->reference_code}.",
-            oldValues: [
-                'category_id' => $oldCategoryId,
-                'category_name' => $oldCategory?->name,
-            ],
-            newValues: [
-                'category_id' => $newCategory->id,
-                'category_name' => $newCategory->name,
-                'classification_source' => 'manual',
-                'observation' => $observation,
-                'changed_at' => $metadata['changed_at'],
-            ],
-            userId: auth()->id(),
-        );
+            $incident->logEvent(
+                type: $eventType,
+                description: $observation,
+                userId: auth()->id(),
+                oldValue: $oldCategory?->name,
+                newValue: $newCategory->name,
+                metadata: $metadata,
+            );
+
+            AuditService::log(
+                event: $eventType,
+                entityType: Incident::class,
+                entityId: $incident->id,
+                description: "{$message} Ocorrência {$incident->reference_code}.",
+                oldValues: [
+                    'category_id' => $oldCategoryId,
+                    'category_name' => $oldCategory?->name,
+                ],
+                newValues: [
+                    'category_id' => $newCategory->id,
+                    'category_name' => $newCategory->name,
+                    'classification_source' => 'manual',
+                    'observation' => $observation,
+                    'changed_at' => $metadata['changed_at'],
+                ],
+                userId: auth()->id(),
+            );
+        });
 
         return response()->json([
             'message' => $message,
@@ -218,35 +234,42 @@ class IncidentController extends Controller
         ]);
     }
 
-    public function assign(Request $request, Incident $incident): JsonResponse
+    public function assign(Request $request, Incident $incident, IncidentAssignmentService $assignmentService): JsonResponse
     {
         $this->authorize('assign', $incident);
 
         $validated = $request->validate([
-            'assigned_to' => 'required|exists:users,id',
+            'assigned_to' => 'required|integer',
             'observation' => 'nullable|string',
         ]);
 
-        $officer = User::find($validated['assigned_to']);
+        $officer = $assignmentService->assertAssignablePoliceOfficer(auth()->user(), $incident, (int) $validated['assigned_to']);
         $oldAssigned = $incident->assigned_to;
 
-        $incident->update(['assigned_to' => $validated['assigned_to'], 'status' => 'investigating']);
-
-        $incident->logEvent(
-            'assigned',
-            $validated['observation'] ?? "Atribuida a {$officer->name}",
-            auth()->id(),
-            $oldAssigned ? (string) $oldAssigned : null,
-            (string) $validated['assigned_to'],
-            ['assigned_to_name' => $officer->name]
-        );
-
-        NotificationService::notifyAssignedOfficer($incident, $validated['assigned_to']);
-
-        if ($officer && $officer->hasRole('sernic_officer')) {
-            $incident->logEvent('forwarded_to_sernic', 'Encaminhada para SERNIC', auth()->id());
-            NotificationService::notifyForwardedToSernic($incident, 'Atribuido ao SERNIC para investigacao criminal.');
+        if (in_array($incident->status, ['resolved', 'archived'], true)) {
+            throw ValidationException::withMessages(['status' => 'Não é possível atribuir uma ocorrência concluída/arquivada sem reabertura autorizada.']);
         }
+
+        DB::transaction(function () use ($incident, $officer, $oldAssigned, $validated) {
+            $incident->update(['assigned_to' => $officer->id, 'status' => 'investigating']);
+
+            $incident->logEvent(
+                $oldAssigned ? 'reassigned' : 'assigned',
+                $validated['observation'] ?? "Atribuída a {$officer->name}",
+                auth()->id(),
+                $oldAssigned ? (string) $oldAssigned : null,
+                (string) $officer->id,
+                ['assigned_to_name' => $officer->name, 'assigned_to_role' => 'police']
+            );
+
+            $incident->updates()->create([
+                'user_id' => auth()->id(),
+                'status' => 'investigating',
+                'observation' => $validated['observation'] ?? "Atribuída a {$officer->name}",
+            ]);
+        });
+
+        NotificationService::notifyAssignedOfficer($incident, $officer->id);
 
         return response()->json([
             'message' => 'Ocorrencia atribuida com sucesso.',
@@ -254,46 +277,48 @@ class IncidentController extends Controller
         ]);
     }
 
-    public function forwardToSernic(Request $request, Incident $incident): JsonResponse
+    public function forwardToSernic(Request $request, Incident $incident, IncidentAssignmentService $assignmentService): JsonResponse
     {
         $this->authorize('update', $incident);
 
         $validated = $request->validate([
-            'assigned_to' => 'required|exists:users,id',
+            'assigned_to' => 'required|integer',
             'reason' => 'required|string|max:500',
             'observation' => 'nullable|string',
             'priority' => 'required|in:low,medium,high,urgent',
         ]);
 
-        $officer = User::find($validated['assigned_to']);
+        $officer = $assignmentService->assertAssignableSernicOfficer(auth()->user(), $incident, (int) $validated['assigned_to']);
         $oldAssigned = $incident->assigned_to;
-        // Correção: $validated['observation'] não existe quando o campo vem vazio (aviso "Undefined array key").
         $observation = $validated['observation'] ?? null;
 
-        $incident->update([
-            'assigned_to' => $validated['assigned_to'],
-            'status' => 'investigating',
-            'priority' => $validated['priority'],
-        ]);
+        DB::transaction(function () use ($incident, $validated, $officer, $oldAssigned, $observation) {
+            $incident->update([
+                'assigned_to' => $officer->id,
+                'status' => 'investigating',
+                'priority' => $validated['priority'],
+                'resolved_at' => null,
+            ]);
 
-        $incident->updates()->create([
-            'user_id' => auth()->id(),
-            'status' => 'investigating',
-            'observation' => "Encaminhada para SERNIC. Motivo: {$validated['reason']}" . ($observation ? " | {$observation}" : ''),
-        ]);
+            $incident->updates()->create([
+                'user_id' => auth()->id(),
+                'status' => 'investigating',
+                'observation' => "Encaminhada para SERNIC. Motivo: {$validated['reason']}" . ($observation ? " | {$observation}" : ''),
+            ]);
 
-        $incident->logEvent(
-            'forwarded_to_sernic',
-            $validated['reason'],
-            auth()->id(),
-            $oldAssigned ? (string) $oldAssigned : null,
-            (string) $validated['assigned_to'],
-            [
-                'reason' => $validated['reason'],
-                'observation' => $observation,
-                'sernic_officer' => $officer->name,
-            ]
-        );
+            $incident->logEvent(
+                'forwarded_to_sernic',
+                $validated['reason'],
+                auth()->id(),
+                $oldAssigned ? (string) $oldAssigned : null,
+                (string) $officer->id,
+                [
+                    'reason' => $validated['reason'],
+                    'observation' => $observation,
+                    'sernic_officer' => $officer->name,
+                ]
+            );
+        });
 
         NotificationService::notifyForwardedToSernic($incident, $validated['reason']);
 
@@ -343,22 +368,18 @@ class IncidentController extends Controller
                     'id' => $i->id,
                     'reference_code' => $i->reference_code,
                     'title' => $i->title,
-                    'description' => $i->description,
-                    'priority' => $i->priority,
                     'status' => $i->status,
-                    'category' => $i->category?->name,
-                    'category_color' => $i->category?->color ?? '#115cb9',
-                    'category_icon' => $i->category?->icon ?? 'warning',
-                    'address' => $i->address_detail,
-                    'neighborhood' => $i->neighborhood,
-                    'incident_date' => $i->incident_date?->format('d/m/Y H:i'),
-                    'marker_color' => config("map.marker_colors.{$i->priority}", '#115cb9'),
+                    'priority' => $i->priority,
+                    'category' => $i->category?->name ?? 'Sem categoria',
+                    'category_icon' => $i->category?->icon ?? 'alert-circle',
+                    'category_color' => $i->category?->color ?? '#6b7280',
+                    'created_at' => $i->created_at->format('d/m/Y H:i'),
                 ],
             ]);
 
         return response()->json([
             'type' => 'FeatureCollection',
-            'features' => $incidents->toArray(),
+            'features' => $incidents,
         ]);
     }
 }

@@ -45,6 +45,19 @@ class DashboardController extends Controller
 
         $reminders = $this->reminderService->getReminders($user);
 
-        return response()->json(compact('station', 'stats', 'officersCount', 'categories', 'reminders'));
+        $agentIncidents = app(\App\Services\MapService::class)->getIncidentsGeoJson($station->id, [], null, true, null, null, null, [
+            'public_only' => false,
+            'include_private' => true,
+            'viewer_user_id' => $user->id,
+        ]);
+
+        return response()->json([
+            'station' => $station,
+            'stats' => $stats,
+            'officersCount' => $officersCount,
+            'categories' => $categories,
+            'agentIncidents' => $agentIncidents,
+            'reminders' => $reminders['reminders'],
+        ]);
     }
 }

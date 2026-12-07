@@ -99,6 +99,7 @@ class IncidentService
     }
 
     /** Mapa operacional: dados das ocorrências, opcionalmente limitados à Área de Estudo. */
+    /** Mapa operacional: dados das ocorr?ncias, opcionalmente limitados ? ?rea de Estudo. */
     public function getMapData(?int $stationId = null, bool $withinStudyArea = false): array
     {
         $query = Incident::whereNotNull('latitude')
@@ -112,6 +113,9 @@ class IncidentService
                 'priority',
                 'status',
                 'category_id',
+                'is_public',
+                'police_station_id',
+                'area_estudo_id',
             ]);
 
         if ($stationId) {
