@@ -7,6 +7,7 @@ use App\Models\Incident;
 use App\Models\Neighborhood;
 use App\Services\AreaDeEstudoService;
 use App\Services\AuditService;
+use App\Services\IncidentAttachmentStorage;
 use App\Services\IncidentCategoryClassifierService;
 use App\Services\IncidentLocationService;
 use App\Services\NotificationService;
@@ -24,7 +25,8 @@ class AnonymousReportController extends Controller
     public function __construct(
         private readonly IncidentLocationService $locationService,
         private readonly AreaDeEstudoService $areaDeEstudoService,
-        private readonly IncidentCategoryClassifierService $classifier
+        private readonly IncidentCategoryClassifierService $classifier,
+        private readonly IncidentAttachmentStorage $attachmentStorage
     ) {
     }
 
@@ -97,10 +99,6 @@ class AnonymousReportController extends Controller
         $location = $this->locationService->resolve($validated['latitude'], $validated['longitude']);
 
         $description = $validated['description'] ?? null;
-        if ($request->hasFile('audio_file')) {
-            $audioPath = $request->file('audio_file')->store('incidents/anonymous/audio', 'public');
-            $description = $description ? $description . ' [Audio: ' . $audioPath . ']' : '[Audio: ' . $audioPath . ']';
-        }
 
         $referenceCode = 'ANON-' . strtoupper(uniqid());
         $declaredNeighborhood = $validated['neighborhood'] ?? null;
@@ -148,7 +146,7 @@ class AnonymousReportController extends Controller
 
         if ($request->hasFile('attachments')) {
             foreach ($request->file('attachments') as $file) {
-                $path = $file->store('incidents/anonymous', 'public');
+                $path = $this->attachmentStorage->store($file, 'incidents/anonymous');
                 $incident->attachments()->create([
                     'file_path' => $path,
                     'file_type' => 'photo',
@@ -157,6 +155,18 @@ class AnonymousReportController extends Controller
                     'size' => $file->getSize(),
                 ]);
             }
+        }
+
+        if ($request->hasFile('audio_file')) {
+            $file = $request->file('audio_file');
+            $path = $this->attachmentStorage->store($file, 'incidents/anonymous/audio');
+            $incident->attachments()->create([
+                'file_path' => $path,
+                'file_type' => 'audio',
+                'original_name' => $file->getClientOriginalName(),
+                'mime_type' => $file->getMimeType(),
+                'size' => $file->getSize(),
+            ]);
         }
 
         $incident->refresh()->load('category');

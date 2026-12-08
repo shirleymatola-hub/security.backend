@@ -20,6 +20,10 @@ class Phase57bAuthValidationTest extends TestCase
     {
         parent::setUp();
 
+        if (DB::getDriverName() !== 'sqlite') {
+            $this->markTestSkipped('Teste de validação de auth usa schema SQLite isolado (:memory:).');
+        }
+
         Schema::create('users', function (Blueprint $table): void {
             $table->id();
             $table->string('name');

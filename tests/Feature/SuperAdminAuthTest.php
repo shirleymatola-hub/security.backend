@@ -28,6 +28,10 @@ class SuperAdminAuthTest extends TestCase
     {
         parent::setUp();
 
+        if (DB::getDriverName() !== 'sqlite') {
+            $this->markTestSkipped('Teste de auth Super Admin usa schema SQLite isolado (:memory:).');
+        }
+
         Schema::create('users', function (Blueprint $table) {
             $table->id();
             $table->string('name');

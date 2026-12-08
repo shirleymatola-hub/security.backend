@@ -59,7 +59,7 @@ class Phase63aIncidentManagementSecurityTest extends TestCase
         ], $attrs));
     }
 
-    private function cleanupIds(array $userIds, array $incidentIds): void
+    private function cleanupIds(array $userIds, array $incidentIds, array $extraStationIds = [], array $extraDistrictIds = []): void
     {
         DB::table('incident_events')->whereIn('incident_id', $incidentIds)->delete();
         DB::table('incident_updates')->whereIn('incident_id', $incidentIds)->delete();
@@ -68,6 +68,12 @@ class Phase63aIncidentManagementSecurityTest extends TestCase
         DB::table('incidents')->whereIn('id', $incidentIds)->delete();
         DB::table('model_has_roles')->where('model_type', User::class)->whereIn('model_id', $userIds)->delete();
         DB::table('users')->whereIn('id', $userIds)->delete();
+        if ($extraStationIds !== []) {
+            DB::table('police_stations')->whereIn('id', $extraStationIds)->delete();
+        }
+        if ($extraDistrictIds !== []) {
+            DB::table('districts')->whereIn('id', $extraDistrictIds)->delete();
+        }
     }
 
     private function stationIdsForTest(): array
@@ -148,23 +154,60 @@ class Phase63aIncidentManagementSecurityTest extends TestCase
 
     public function test_district_commander_cannot_assign_agent_outside_district_scope(): void
     {
-        [$stationA, $stationB, $districtA, $districtB] = $this->stationIdsForTest();
-        if ($districtA === $districtB || $stationA === $stationB || $stationB === 0) {
-            $this->markTestSkipped('Base descartavel sem duas subunidades em distritos diferentes para este cenario.');
-        }
+        $districtA = (int) DB::table('districts')->insertGetId([
+            'name' => 'Distrito 63A A ' . uniqid(),
+            'province' => 'Maputo',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $districtB = (int) DB::table('districts')->insertGetId([
+            'name' => 'Distrito 63A B ' . uniqid(),
+            'province' => 'Maputo',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $stationA = (int) DB::table('police_stations')->insertGetId([
+            'name' => 'Esquadra 63A A ' . uniqid(),
+            'code' => 'A63-' . uniqid(),
+            'district_id' => $districtA,
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $stationB = (int) DB::table('police_stations')->insertGetId([
+            'name' => 'Esquadra 63A B ' . uniqid(),
+            'code' => 'B63-' . uniqid(),
+            'district_id' => $districtB,
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
 
         $commander = $this->makeUser('district_commander', ['district_id' => $districtA]);
+        $policeA = $this->makeUser('police', ['police_station_id' => $stationA]);
         $policeB = $this->makeUser('police', ['police_station_id' => $stationB]);
+        $incidentA = $this->makeIncident(['police_station_id' => $stationA, 'status' => 'pending']);
         $incidentB = $this->makeIncident(['police_station_id' => $stationB, 'status' => 'pending']);
 
         try {
             $this->actingAs($commander, 'sanctum');
+
             $this->postJson("/api/district-commander/incidents/{$incidentB->id}/assign", ['assigned_to' => $policeB->id])
                 ->assertStatus(403);
             $incidentB->refresh();
             $this->assertNull($incidentB->assigned_to);
+
+            $this->postJson("/api/district-commander/incidents/{$incidentA->id}/assign", ['assigned_to' => $policeA->id])
+                ->assertOk();
+            $incidentA->refresh();
+            $this->assertSame($policeA->id, $incidentA->assigned_to);
         } finally {
-            $this->cleanupIds([$commander->id, $policeB->id], [$incidentB->id]);
+            $this->cleanupIds(
+                [$commander->id, $policeA->id, $policeB->id],
+                [$incidentA->id, $incidentB->id],
+                [$stationA, $stationB],
+                [$districtA, $districtB]
+            );
         }
     }
 

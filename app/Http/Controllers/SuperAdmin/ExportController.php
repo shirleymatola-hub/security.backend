@@ -238,7 +238,7 @@ class ExportController extends Controller
                     $r['id'],
                     $r['reference_code'] ?? '',
                     $r['title'] ?? '',
-                    $r['category'] ?? 'Por classificar'',
+                    $r['category'] ?? 'Por classificar',
                     self::PRIORITY_LABELS[$r['priority']] ?? ($r['priority'] ?? ''),
                     self::STATUS_LABELS[$r['status']] ?? ($r['status'] ?? ''),
                     $r['police_station_name'] ?? '',

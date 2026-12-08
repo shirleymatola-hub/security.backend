@@ -3,11 +3,13 @@
 namespace App\Http\Controllers\Citizen;
 
 use App\Http\Controllers\Controller;
+use App\Http\Resources\SafeIncidentResource;
 use App\Models\Incident;
 use App\Models\Category;
 use App\Models\Neighborhood;
 use App\Services\AreaDeEstudoService;
 use App\Services\AuditService;
+use App\Services\IncidentAttachmentStorage;
 use App\Services\IncidentCategoryClassifierService;
 use App\Services\IncidentLocationService;
 use App\Services\NotificationService;
@@ -21,7 +23,8 @@ class IncidentController extends Controller
     public function __construct(
         private readonly IncidentLocationService $locationService,
         private readonly AreaDeEstudoService $areaDeEstudoService,
-        private readonly IncidentCategoryClassifierService $classifier
+        private readonly IncidentCategoryClassifierService $classifier,
+        private readonly IncidentAttachmentStorage $attachmentStorage
     ) {
     }
 
@@ -46,12 +49,9 @@ class IncidentController extends Controller
 
         $incidents = $query->latest('incident_date')->paginate(15);
 
-        // Ocorrências públicas de outros cidadãos: não expor quem denunciou.
-        $userId = (int) auth()->id();
-        $incidents->getCollection()->each(function (Incident $incident) use ($userId) {
-            $incident->setAttribute('is_mine', (int) $incident->reported_by === $userId);
-            $incident->makeHidden(['reported_by', 'assigned_to']);
-        });
+        // Ocorrências públicas: serialização segura (sem autoria, agentes,
+        // observações internas nem caminhos de ficheiros).
+        $incidents->through(fn (Incident $incident): array => SafeIncidentResource::present($incident));
 
         return response()->json([
             'incidents' => $incidents,
@@ -96,10 +96,6 @@ class IncidentController extends Controller
         $location = $this->locationService->resolve($request->latitude, $request->longitude);
 
         $description = $request->description;
-        if ($request->hasFile('audio_file')) {
-            $audioPath = $request->file('audio_file')->store('incidents/audio', 'public');
-            $description = $description ? $description . ' [Audio: ' . $audioPath . ']' : '[Audio: ' . $audioPath . ']';
-        }
 
         $referenceCode = Incident::generateReferenceCode();
         $reportedBy = auth()->id();
@@ -149,7 +145,7 @@ class IncidentController extends Controller
 
         if ($request->hasFile('attachments')) {
             foreach ($request->file('attachments') as $file) {
-                $path = $file->store('incidents', 'public');
+                $path = $this->attachmentStorage->store($file, 'incidents');
                 $incident->attachments()->create([
                     'file_path' => $path,
                     'file_type' => 'photo',
@@ -158,6 +154,18 @@ class IncidentController extends Controller
                     'size' => $file->getSize(),
                 ]);
             }
+        }
+
+        if ($request->hasFile('audio_file')) {
+            $file = $request->file('audio_file');
+            $path = $this->attachmentStorage->store($file, 'incidents/audio');
+            $incident->attachments()->create([
+                'file_path' => $path,
+                'file_type' => 'audio',
+                'original_name' => $file->getClientOriginalName(),
+                'mime_type' => $file->getMimeType(),
+                'size' => $file->getSize(),
+            ]);
         }
 
         $incident->load('category');
@@ -229,7 +237,7 @@ class IncidentController extends Controller
         // O React navega para /citizen/incidents/{id}.
         return response()->json([
             'message' => 'Denúncia registada com sucesso. Referência: ' . $incident->reference_code,
-            'incident' => $incident,
+            'incident' => SafeIncidentResource::present($incident),
             'classification' => array_merge($classification->toArray(), [
                 'applied_source' => $categorySource,
             ]),
@@ -243,11 +251,12 @@ class IncidentController extends Controller
         if ((int) $incident->reported_by !== (int) auth()->id()) {
             abort(403);
         }
-        // attachments: a página mostra os anexos (na view Blade eram carregados sob demanda).
-        $incident->load(['category', 'updates.user:id,name', 'attachments']);
+        // Anexos e actualizações são carregados, mas serializados sem
+        // observações internas, identificação de agentes ou caminhos internos.
+        $incident->load(['category', 'updates', 'attachments']);
 
         return response()->json([
-            'incident' => $incident,
+            'incident' => SafeIncidentResource::present($incident),
         ]);
     }
 
@@ -257,6 +266,8 @@ class IncidentController extends Controller
             ->with('category')
             ->latest()
             ->paginate(15);
+
+        $incidents->through(fn (Incident $incident): array => SafeIncidentResource::present($incident));
 
         return response()->json([
             'incidents' => $incidents,

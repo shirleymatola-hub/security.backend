@@ -7,6 +7,7 @@ use App\Http\Controllers\SuperAdmin\DashboardController;
 use App\Http\Controllers\SuperAdmin\DistrictController;
 use App\Http\Controllers\SuperAdmin\ExportController;
 use App\Http\Controllers\SuperAdmin\GlobalSearchController;
+use App\Http\Controllers\SuperAdmin\IncidentAttachmentController;
 use App\Http\Controllers\SuperAdmin\InvitationController;
 use App\Http\Controllers\SuperAdmin\NeighborhoodController;
 use App\Http\Controllers\SuperAdmin\OperationalUserController;
@@ -81,6 +82,12 @@ Route::prefix('super-admin')->name('super-admin.')->group(function () {
         Route::get('/map/incidents', [CentralMapController::class, 'incidents'])->name('map.incidents');
         Route::get('/map/infraestruturas', [CentralMapController::class, 'infraestruturas'])->name('map.infraestruturas');
         Route::get('/search', [GlobalSearchController::class, 'search'])->name('search');
+
+        // Anexos de ocorrências (guard super_admin; sem URL pública directa).
+        Route::get('/incidents/{incident}/attachments/{attachment}', [IncidentAttachmentController::class, 'show'])
+            ->whereNumber('incident')
+            ->whereNumber('attachment')
+            ->name('incidents.attachments.show');
 
         // Exportações (CSV, Excel, PDF) e relatório administrativo
         Route::get('/export/{type}/{format}', [ExportController::class, 'export'])

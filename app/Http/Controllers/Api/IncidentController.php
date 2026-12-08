@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Resources\SafeIncidentResource;
 use App\Models\Incident;
 use App\Models\Category;
 use Illuminate\Http\JsonResponse;
@@ -51,9 +52,10 @@ class IncidentController extends Controller
             return response()->json(['error' => 'Não autorizado.'], 403);
         }
 
-        $incident->load(['category', 'updates.user:id,name', 'attachments']);
+        // Contexto público: sem observações internas, agentes ou caminhos internos.
+        $incident->load(['category', 'updates', 'attachments']);
 
-        return response()->json($incident);
+        return response()->json(SafeIncidentResource::present($incident));
     }
 
     public function categories(): JsonResponse

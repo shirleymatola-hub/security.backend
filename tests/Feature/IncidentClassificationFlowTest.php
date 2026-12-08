@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -140,6 +141,8 @@ class IncidentClassificationFlowTest extends TestCase
 
         $this->bindLocationMocks();
         Notification::fake();
+        Storage::fake('public');
+        Storage::fake('incident_attachments');
     }
 
     public function test_public_classify_endpoint_returns_suggestion_without_persisting(): void

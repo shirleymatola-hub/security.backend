@@ -17,6 +17,24 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Disco dos anexos de ocorrências
+    |--------------------------------------------------------------------------
+    |
+    | Anexos novos usam este disco (privado por defeito). A consulta faz-se
+    | exclusivamente pelos controladores autenticados. Os ficheiros históricos
+    | permanecem no disco `public` e continuam acessíveis via fallback de leitura.
+    | Definir INCIDENT_ATTACHMENTS_DISK=public mantém o comportamento antigo.
+    |
+    */
+
+    'incident_attachments_disk' => env('INCIDENT_ATTACHMENTS_DISK', 'incident_attachments'),
+
+    'incident_attachments_migration_source_prefix' => env('INCIDENT_ATTACHMENTS_MIGRATION_SOURCE_PREFIX', 'incidents'),
+
+    'incident_attachments_recovery_disk' => env('INCIDENT_ATTACHMENTS_RECOVERY_DISK', 'incident_attachments_recovery'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Filesystem Disks
     |--------------------------------------------------------------------------
     |
@@ -43,6 +61,26 @@ return [
             'root' => storage_path('app/public'),
             'url' => rtrim(env('APP_URL', 'http://localhost'), '/').'/storage',
             'visibility' => 'public',
+            'throw' => false,
+            'report' => false,
+        ],
+
+        // Anexos de ocorrências: privado, sem URL pública. Servido apenas por
+        // controladores autenticados (cidadão/autoridade/super admin).
+        'incident_attachments' => [
+            'driver' => 'local',
+            'root' => storage_path('app/private/incident-attachments'),
+            'serve' => false,
+            'visibility' => 'private',
+            'throw' => false,
+            'report' => false,
+        ],
+
+        'incident_attachments_recovery' => [
+            'driver' => 'local',
+            'root' => storage_path('app/private/incident-attachment-recovery'),
+            'serve' => false,
+            'visibility' => 'private',
             'throw' => false,
             'report' => false,
         ],

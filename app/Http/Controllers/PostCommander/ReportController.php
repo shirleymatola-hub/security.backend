@@ -117,7 +117,7 @@ class ReportController extends Controller
                     'id' => $i->id,
                     'reference_code' => $i->reference_code,
                     'title' => $i->title,
-                    'category' => $i->category?->name ?? 'Por classificar'',
+                    'category' => $i->category?->name ?? 'Por classificar',
                     'priority' => $i->priority,
                     'status' => $i->status,
                     'neighborhood' => $i->neighborhood ?? '',
