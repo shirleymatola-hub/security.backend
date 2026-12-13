@@ -26,20 +26,20 @@
 
         .sub-header { display: flex; justify-content: flex-end; margin-bottom: 6px; font-size: 10px; }
         .sub-header .visto { text-align: right; }
-        .sub-header .visto .linha { border-bottom: 1px solid #000; display: inline-block; min-width: 100px; }
+        .sub-header .visto .linha { border-bottom: 1px dotted #000; display: inline-block; min-width: 100px; }
         .sub-header .assinatura { text-align: center; margin-left: 40px; }
         .sub-header .assinatura .nome-cargo { font-size: 10px; }
 
         .campo { margin: 4px 0; line-height: 1.6; }
         .campo .rotulo { font-weight: bold; }
         .campo .linha {
-            border-bottom: 1px solid #000;
+            border-bottom: 1px dotted #000;
             display: inline-block;
             width: calc(100% - 20px);
             min-height: 14px;
         }
         .campo .linha-short {
-            border-bottom: 1px solid #000;
+            border-bottom: 1px dotted #000;
             display: inline-block;
             width: 120px;
             min-height: 14px;
@@ -54,7 +54,7 @@
 
         .item { margin: 3px 0; padding-left: 8px; line-height: 1.5; }
         .item .linha {
-            border-bottom: 1px solid #000;
+            border-bottom: 1px dotted #000;
             display: inline-block;
             width: calc(100% - 30px);
             min-height: 14px;
@@ -67,11 +67,11 @@
         .force-row > div { flex: 1; }
 
         .auto-fill {
-            background-color: #e8e8e8; padding: 1px 4px; border-radius: 2px;
-            border-bottom: 1px solid #999; display: inline-block; min-width: 120px;
+            padding: 1px 4px; border-bottom: 1px dotted #333;
+            display: inline-block; min-width: 120px; font-weight: bold;
         }
 
-        .blank-full { border-bottom: 1px solid #000; display: block; width: 100%; min-height: 18px; margin: 4px 0; }
+        .blank-full { border-bottom: 1px dotted #000; display: block; width: 100%; min-height: 18px; margin: 4px 0; }
 
         .periodo { margin: 8px 0; text-align: justify; line-height: 1.6; }
         .periodo .linha {
@@ -106,9 +106,16 @@
         <p class="rep">REPÚBLICA DE MOÇAMBIQUE</p>
         <p class="min">MINISTÉRIO DO INTERIOR</p>
         <p class="pol">POLÍCIA DA REPÚBLICA DE MOÇAMBIQUE</p>
+        @php
+            $stationUpper = strtoupper(trim((string) $station->name));
+            $stationLabel = str_contains($stationUpper, 'POSTO POLICIAL') ? $stationUpper : 'POSTO POLICIAL DA PRM ' . $stationUpper;
+            $tutelageName = optional($tutelage ?? null)->name;
+        @endphp
         <p class="unidade">COMANDO PROVINCIAL DA PRM — MAPUTO</p>
-        <p class="unidade">2ª ESQUADRA DA PRM — DJONASSE</p>
-        <p class="posto">POSTO POLICIAL DA PRM {{ strtoupper($station->name) }}</p>
+        @if($tutelageName)
+            <p class="unidade">{{ strtoupper($tutelageName) }}</p>
+        @endif
+        <p class="posto">{{ $stationLabel }}</p>
     </div>
 
     <div class="divider"></div>
@@ -294,7 +301,7 @@
     {{-- Rodapé --}}
     <div class="footer">
         <p>{{ $station->name }} | {{ $station->code }} | SMP</p>
-        <p>Documento gerado automaticamente em {{ now()->format('d/m/Y H:i') }} — Preencher os campos em branco antes de assinar.</p>
+        <p>Documento de demonstração gerado automaticamente em {{ now()->format('d/m/Y H:i') }}. Modelo sujeito a validação e assinatura da autoridade competente; não substitui a Ordem de Serviço oficial.</p>
     </div>
 
 </body>

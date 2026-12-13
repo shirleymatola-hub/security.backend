@@ -50,7 +50,10 @@ class IncidentController extends Controller
     {
         $this->authorize('view', $incident);
         $incident->load(['category', 'reporter', 'assignee', 'updates.user', 'attachments', 'policeStation']);
-        $officers = User::role('police')->where('status', 'active')->where('police_station_id', auth()->user()->police_station_id)->get();
+        $officers = User::whereHas('roles', fn ($q) => $q->where('name', 'police')->where('guard_name', 'web'))
+            ->where('status', 'active')
+            ->where('police_station_id', auth()->user()->police_station_id)
+            ->get();
         return response()->json(['incident' => $incident, 'officers' => $officers]);
     }
 

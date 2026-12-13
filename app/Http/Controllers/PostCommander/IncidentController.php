@@ -55,7 +55,10 @@ class IncidentController extends Controller
             }
         }
 
-        $officers = User::role('police')->where('status', 'active')->where('police_station_id', auth()->user()->police_station_id)->get();
+        $officers = User::whereHas('roles', fn ($q) => $q->where('name', 'police')->where('guard_name', 'web'))
+            ->where('status', 'active')
+            ->where('police_station_id', auth()->user()->police_station_id)
+            ->get();
         return response()->json(['incident' => $incident, 'spatial' => $spatial, 'officers' => $officers]);
     }
 
@@ -113,7 +116,9 @@ class IncidentController extends Controller
     public function agents(): JsonResponse
     {
         $stationId = auth()->user()->police_station_id;
-        $officers = User::where('police_station_id', $stationId)->where('status', 'active')->role('police')
+        $officers = User::where('police_station_id', $stationId)
+            ->where('status', 'active')
+            ->whereHas('roles', fn ($q) => $q->where('name', 'police')->where('guard_name', 'web'))
             ->withCount(['assignedIncidents' => function ($query) use ($stationId) {
                 $query->where('incidents.police_station_id', $stationId);
             }])->get();

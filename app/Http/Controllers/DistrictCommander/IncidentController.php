@@ -70,7 +70,10 @@ class IncidentController extends Controller
                 $spatial = ['station_name' => $incident->policeStation->name ?? '-', 'distance' => $distance, 'formatted_distance' => number_format($distance, 2, ',', '.'), 'within_coverage' => $distance <= 1000, 'analytical_only' => true, 'coverage_radius_m' => 1000];
             }
         }
-        $officers = User::role('police')->where('status', 'active')->where('police_station_id', $incident->police_station_id)->get();
+        $officers = User::whereHas('roles', fn ($q) => $q->where('name', 'police')->where('guard_name', 'web'))
+            ->where('status', 'active')
+            ->where('police_station_id', $incident->police_station_id)
+            ->get();
         return response()->json(['incident' => $incident, 'spatial' => $spatial, 'officers' => $officers]);
     }
 

@@ -126,9 +126,7 @@ class IncidentClassificationFlowTest extends TestCase
 
         app('cache')->forget(config('permission.cache.key'));
         Role::findOrCreate('citizen', 'web');
-        Role::findOrCreate('citizen', 'sanctum');
         Role::findOrCreate('manager', 'web');
-        Role::findOrCreate('manager', 'sanctum');
         app('cache')->forget(config('permission.cache.key'));
 
         foreach ([

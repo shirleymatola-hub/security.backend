@@ -51,7 +51,7 @@ class Phase63cAnonymousAudioSecurityTest extends TestCase
 
     private function makeUser(string $role): User
     {
-        Role::findOrCreate($role, 'sanctum');
+        Role::findOrCreate($role, 'web');
         app('cache')->forget(config('permission.cache.key'));
 
         $user = User::create([
@@ -60,7 +60,7 @@ class Phase63cAnonymousAudioSecurityTest extends TestCase
             'password' => Hash::make('password123'),
             'status' => 'active',
         ]);
-        $user->assignRole(Role::findByName($role, 'sanctum'));
+        $user->assignRole(Role::findByName($role, 'web'));
         app('cache')->forget(config('permission.cache.key'));
 
         return $user;

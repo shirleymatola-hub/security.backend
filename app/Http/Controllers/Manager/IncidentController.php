@@ -52,6 +52,14 @@ class IncidentController extends Controller
 
         $incidents = $query->latest()->paginate(15);
 
+        $incidents->getCollection()->transform(function (Incident $incident) {
+            if ($incident->is_anonymous) {
+                $incident->setRelation('reporter', null);
+                $incident->makeHidden('reported_by');
+            }
+            return $incident;
+        });
+
         return response()->json([
             'incidents' => $incidents,
             'categories' => Category::all(),
@@ -63,6 +71,11 @@ class IncidentController extends Controller
         $this->authorize('view', $incident);
 
         $incident->load(['category', 'reporter', 'assignee', 'updates.user', 'attachments', 'policeStation', 'events.user']);
+
+        if ($incident->is_anonymous) {
+            $incident->setRelation('reporter', null);
+            $incident->makeHidden('reported_by');
+        }
 
         $spatial = null;
 
@@ -131,6 +144,9 @@ class IncidentController extends Controller
                 'status' => $request->status,
                 'priority' => $request->priority,
             ];
+            if ($request->status === 'pending') {
+                $updates['assigned_to'] = null;
+            }
             if ($request->status === 'resolved' && $oldStatus !== 'resolved') {
                 $updates['resolved_at'] = now();
             }

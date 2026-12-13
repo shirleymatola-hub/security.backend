@@ -45,7 +45,7 @@ class ProfileController extends Controller
             'email' => "required|email|unique:users,email,{$user->id}",
             'phone' => 'nullable|string|max:20',
             'locale' => 'nullable|in:pt,en',
-            'profile_photo' => 'nullable|image|mimes:jpeg,png,jpg,gif|max:2048',
+            'profile_photo' => 'nullable|image|mimes:jpeg,png,jpg,gif,webp|max:5120',
             'current_password' => 'nullable|required_with:new_password|string',
             'new_password' => 'nullable|string|min:8|confirmed',
         ];

@@ -387,4 +387,74 @@ class Phase63aIncidentManagementSecurityTest extends TestCase
         $this->assertTrue((bool)$mc->is_anonymous);
         $this->assertNotNull($mc->reported_by);
     }
+
+    public function test_police_show_returns_assigned_incident_and_denies_out_of_scope_incident(): void
+    {
+        [$stationA, $stationB] = array_slice($this->stationIdsForTest(), 0, 2);
+        $police = $this->makeUser('police', ['police_station_id' => $stationA]);
+        $assigned = $this->makeIncident(['police_station_id' => $stationA, 'status' => 'investigating', 'assigned_to' => $police->id, 'latitude' => -25.9, 'longitude' => 32.5]);
+        $otherStation = $this->makeIncident(['police_station_id' => $stationB, 'status' => 'pending', 'latitude' => -25.9, 'longitude' => 32.5]);
+
+        try {
+            $this->actingAs($police, 'sanctum');
+            $resp = $this->getJson("/api/police/incidents/{$assigned->id}")->assertOk();
+            $resp->assertJsonPath('incident.id', $assigned->id);
+            $resp->assertJsonStructure(['incident' => ['id', 'reference_code', 'status', 'category', 'reporter', 'assignee', 'updates', 'attachments', 'police_station'], 'officers']);
+            $this->assertIsArray($resp->json('officers'));
+            $this->assertArrayNotHasKey('password', $resp->json('incident.reporter') ?? []);
+            $this->assertArrayNotHasKey('remember_token', $resp->json('incident.reporter') ?? []);
+
+            $this->getJson("/api/police/incidents/{$otherStation->id}")->assertStatus(403);
+        } finally {
+            $this->cleanupIds([$police->id], [$assigned->id, $otherStation->id]);
+        }
+    }
+
+    public function test_district_commander_show_allows_in_scope_and_denies_out_of_scope(): void
+    {
+        $districtA = (int) DB::table('districts')->insertGetId([
+            'name' => 'Distrito 63A Show A ' . uniqid(),
+            'province' => 'Maputo',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $districtB = (int) DB::table('districts')->insertGetId([
+            'name' => 'Distrito 63A Show B ' . uniqid(),
+            'province' => 'Maputo',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $stationA = (int) DB::table('police_stations')->insertGetId([
+            'name' => 'Esquadra 63A Show A ' . uniqid(),
+            'code' => 'AS63-' . uniqid(),
+            'district_id' => $districtA,
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $stationB = (int) DB::table('police_stations')->insertGetId([
+            'name' => 'Esquadra 63A Show B ' . uniqid(),
+            'code' => 'BS63-' . uniqid(),
+            'district_id' => $districtB,
+            'is_active' => true,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $commander = $this->makeUser('district_commander', ['district_id' => $districtA]);
+        $incidentA = $this->makeIncident(['police_station_id' => $stationA, 'status' => 'pending', 'latitude' => -25.9, 'longitude' => 32.5]);
+        $incidentB = $this->makeIncident(['police_station_id' => $stationB, 'status' => 'pending', 'latitude' => -25.9, 'longitude' => 32.5]);
+
+        try {
+            $this->actingAs($commander, 'sanctum');
+            $resp = $this->getJson("/api/district-commander/incidents/{$incidentA->id}")->assertOk();
+            $resp->assertJsonPath('incident.id', $incidentA->id);
+            $resp->assertJsonStructure(['incident' => ['id', 'reference_code', 'status'], 'spatial', 'officers']);
+            $this->assertIsArray($resp->json('officers'));
+
+            $this->getJson("/api/district-commander/incidents/{$incidentB->id}")->assertStatus(403);
+        } finally {
+            $this->cleanupIds([$commander->id], [$incidentA->id, $incidentB->id], [$stationA, $stationB], [$districtA, $districtB]);
+        }
+    }
 }

@@ -74,11 +74,12 @@ class ReportController extends Controller
             $report = $this->reportService->generateMonthlyReport($year, $month, $stationId);
         }
 
-        $station = auth()->user()->policeStation;
+        $station = auth()->user()->policeStation()->with('parentStation:id,name,code,tipo_posto')->first();
 
         $pdf = Pdf::loadView('manager.reports.pdf', [
             'report' => $report,
             'station' => $station,
+            'tutelage' => $station?->parentStation,
             'year' => $year,
             'month' => $month,
             'isAllTime' => $isAllTime,
@@ -93,7 +94,7 @@ class ReportController extends Controller
 
     public function exportServiceOrder()
     {
-        $station = auth()->user()->policeStation()->with('commander')->first();
+        $station = auth()->user()->policeStation()->with(['commander', 'parentStation:id,name,code,tipo_posto', 'district:id,name'])->first();
         $authUser = auth()->user();
 
         $officersCount = User::role('police')
@@ -102,6 +103,7 @@ class ReportController extends Controller
 
         $pdf = Pdf::loadView('manager.reports.service-order', [
             'station' => $station,
+            'tutelage' => $station?->parentStation,
             'authUser' => $authUser,
             'officersCount' => $officersCount,
         ]);

@@ -68,7 +68,6 @@ class Phase57bAuthValidationTest extends TestCase
 
         app('cache')->forget(config('permission.cache.key'));
         Role::findOrCreate('citizen', 'web');
-        Role::findOrCreate('citizen', 'sanctum');
         app('cache')->forget(config('permission.cache.key'));
     }
 

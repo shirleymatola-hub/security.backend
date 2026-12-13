@@ -38,16 +38,12 @@ class Phase63cIncidentFlowSecurityTest extends TestCase
 
     private function ensureRole(string $name): Role
     {
-        $role = Role::firstOrCreate(['name' => $name, 'guard_name' => 'web']);
-        Role::firstOrCreate(['name' => $name, 'guard_name' => 'sanctum']);
-
-        return $role;
+        return Role::firstOrCreate(['name' => $name, 'guard_name' => 'web']);
     }
 
     private function makeUser(string $role, array $attrs = []): User
     {
         $webRole = $this->ensureRole($role);
-        $sanctumRole = Role::findByName($role, 'sanctum');
 
         $user = User::create(array_merge([
             'name' => ucfirst($role) . ' Test',
@@ -56,7 +52,6 @@ class Phase63cIncidentFlowSecurityTest extends TestCase
             'status' => 'active',
         ], $attrs));
         $user->assignRole($webRole);
-        $user->assignRole($sanctumRole);
 
         return $user;
     }
